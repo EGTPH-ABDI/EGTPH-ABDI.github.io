@@ -263,7 +263,36 @@
       '<div class="egm-att"><img alt=""><span>صورة مرفقة</span><button data-a="x">حذف</button></div>' +
       '<div class="egm-row"><button class="egm-i" data-a="cam" title="صورة">📷</button><textarea rows="1" placeholder="اكتب سؤالك…"></textarea><button class="egm-i egm-send" data-a="send">↑</button></div><input type="file" accept="image/*,application/pdf" hidden>';
     var log = el.querySelector(".egm-log"), ta = el.querySelector("textarea"), file = el.querySelector("input[type=file]"), att = el.querySelector(".egm-att"), pick = el.querySelector("select");
-    function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { S.convs = S.convs.slice(0, 10); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_) {} } }
+    var dirty = {}, timer = null;
+    function save(cid) {
+      try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { S.convs = S.convs.slice(0, 10); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_) {} }
+      // المزامنة مع Firebase (نفس قاعدة البرنامج)
+      if (!opts.db) return;
+      var c = cid ? S.convs.find(function (x) { return x.id === cid; }) : S.convs.find(function (x) { return x.id === S.cur; });
+      if (c) dirty[c.id] = 1;
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        Object.keys(dirty).forEach(function (id) {
+          var cv = S.convs.find(function (x) { return x.id === id; }); delete dirty[id]; if (!cv || !cv.msgs.length) return;
+          var clean = { id: cv.id, title: cv.title, at: cv.at || Date.now(), msgs: cv.msgs.map(function (m) { var o = { role: m.role, content: m.content }; if (m.thumb) o.thumb = m.thumb; if (m.provider) o.provider = m.provider; if (m.sources) o.sources = m.sources; if (m.error) o.error = true; return o; }) };
+          opts.db.put("/chats/" + id, clean).catch(function () { dirty[id] = 1; });
+        });
+      }, 800);
+    }
+    function sync() {
+      if (!opts.db) return;
+      opts.db.get("/chats").then(function (r) {
+        if (!r) { S.convs.forEach(function (c) { if (c.msgs.length) save(c.id); }); return; }
+        Object.keys(r).forEach(function (k) {
+          var rc = r[k], lc = S.convs.find(function (x) { return x.id === k; });
+          if (!lc) S.convs.push(rc); else if ((rc.at || 0) > (lc.at || 0) || rc.msgs.length > lc.msgs.length) Object.assign(lc, rc);
+        });
+        S.convs.forEach(function (c) { if (!r[c.id] && c.msgs.length) save(c.id); });
+        S.convs.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+        try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+        if (!busy) render();
+      }).catch(function () {});
+    }
     function cur() { var c = S.convs.find(function (x) { return x.id === S.cur; }); if (!c) { c = { id: uid(), title: "محادثة جديدة", msgs: [], at: Date.now() }; S.convs.unshift(c); S.cur = c.id; } return c; }
     function render() {
       pick.innerHTML = '<option value="">— المحادثات السابقة (' + S.convs.length + ') —</option>' + S.convs.map(function (c) { return '<option value="' + c.id + '"' + (c.id === S.cur ? " selected" : "") + '>' + esc(c.title) + '</option>'; }).join("");
@@ -294,7 +323,7 @@
         c.msgs.forEach(function (x) { delete x.image; });
         c.msgs.push({ role: "assistant", content: d.answer, provider: d.provider, sources: d.sources });
       }).catch(function (e) { c.msgs.push({ role: "assistant", content: e.message || "تعذر الاتصال", error: true }); })
-        .then(function () { busy = false; save(); render(); });
+        .then(function () { busy = false; c.at = Date.now(); save(c.id); render(); });
     }
     function send(text) {
       text = (text != null ? text : ta.value).trim();
@@ -315,7 +344,7 @@
       filePages(f, 1).then(function (pages) { return thumbOf(pages[0].data).then(function (t) { img = { data: pages[0].data.split(",")[1], thumb: t }; att.querySelector("img").src = t; att.style.display = "flex"; }); })
         .catch(function (e) { alert(e.message); });
     };
-    render();
+    render(); sync();
     return { ask: function (text, image) { if (image) img = image; send(text); } };
   }
 
