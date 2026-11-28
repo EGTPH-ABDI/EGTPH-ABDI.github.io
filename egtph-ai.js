@@ -58,7 +58,7 @@
   async function ocr(src,opts){
     opts=opts||{};
     const image=await toJpeg(src,opts.maxL);
-    return call("/ocr",{image,hint:opts.hint||"",prefer:opts.prefer},opts.timeout||120000);
+    return call("/ocr",{image,hint:opts.hint||"",prefer:opts.prefer,private:!!opts.private},opts.timeout||120000);
   }
   async function ask(prompt,opts){
     opts=opts||{};

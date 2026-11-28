@@ -19,16 +19,17 @@
     if(!aiP)aiP=new Promise(res=>{const s=document.createElement("script");s.src=AI_SRC;s.onload=()=>res(window.EGTPHAI||null);s.onerror=()=>{aiP=null;res(null);};document.head.appendChild(s);});
     return aiP;
   }
-  // egtph-rh (données personnelles des ouvriers, loi 18-07) : pas d'IA externe sauf accord (localStorage.egtph_ai_rh="1")
+  // egtph-rh (données personnelles des ouvriers, loi 18-07) : lecture « privée » — Cloudflare seul, jamais Google/OpenRouter
+  const PRIVATE=/\/egtph-rh\//.test(location.pathname);
   function aiAllowed(opts){
     if(opts.ai===false||opts.psm||opts.rotation)return false;
-    try{if(localStorage.getItem("egtph_ai")==="0")return false;if(/\/egtph-rh\//.test(location.pathname)&&localStorage.getItem("egtph_ai_rh")!=="1")return false;}catch(e){}
+    try{if(localStorage.getItem("egtph_ai")==="0")return false;}catch(e){}
     return true;
   }
   async function aiRead(src,opts){
     const A=await aiLib();if(!A||!A.ready())return null;
     if(opts.logger)try{opts.logger({status:"recognizing text",progress:0.15});}catch(e){}
-    const r=await A.ocr(src,{hint:opts.hint});
+    const r=await A.ocr(src,{hint:opts.hint,private:PRIVATE||!!opts.private});
     const text=String(r&&r.text||"").trim();
     if(text.replace(/\s/g,"").length<8)return null;
     const lines=text.split("\n").filter(t=>t.trim()).map((t,i)=>({text:t,confidence:95,bbox:{x0:0,y0:i*40,x1:2000,y1:i*40+32},words:[]}));
