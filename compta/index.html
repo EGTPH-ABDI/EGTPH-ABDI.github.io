@@ -150,6 +150,7 @@ tr.tot td{font-weight:900;background:#f0f0f0}
   </div>
 </div></div>
 
+<script src="bank.js"></script>
 <script>
 "use strict";
 var $=function(id){return document.getElementById(id)}, E=EGM;
@@ -177,7 +178,7 @@ function status(t){$("st").textContent=t}
 function boot(){
   status("دخول…");
   E.init().then(function(){status("تحميل…");return db.load()}).then(function(){return db.get("/invoices")}).then(function(d){
-    INV=d||{};status(Object.keys(INV).length+" فاتورة");renderAll();
+    INV=d||{};return window.BANK?BANK.load():null}).then(function(){status(Object.keys(INV).length+" فاتورة");renderAll();
   }).catch(function(e){status("خطأ");alert("تعذر التحميل: "+e.message)});
 }
 function list(){return Object.keys(INV).map(function(k){var x=INV[k];x.id=k;return x}).sort(function(a,b){return (b.date||"").localeCompare(a.date||"")})}
@@ -339,7 +340,7 @@ document.querySelectorAll("nav button").forEach(function(b){b.onclick=function()
   if(b.dataset.t==="chat"&&!chatMounted){chatMounted=true;E.chat($("chatBox"),{mode:"compta",key:"compta",title:"🧾 المستشار المحاسبي والجبائي",intro:"اسأل عن الرسم، الطابع، G50، الأجور، الاشتراكات، القيود…",examples:["كم الرسم على فاتورة أشغال تطهير مبلغها 2.000.000,00 دج خارج الرسم؟","متى أصرّح بـ G50 وما غرامة التأخير؟","كيف أسجل محاسبيا شراء شاحنة بالتقسيط؟"]})}
   renderAll();
 }});
-function renderAll(){renderInv();renderJr();renderBal();renderTva();renderSet()}
+function renderAll(){if(window.BANK)BANK.render();renderInv();renderJr();renderBal();renderTva();renderSet()}
 var now=new Date(),ym=now.toISOString().slice(0,7);$("tMonth").value=ym;$("jFrom").value=$("bFrom").value=now.getFullYear()+"-01-01";
 $("tMode").onchange=$("tMonth").oninput=renderTva;$("jFrom").onchange=$("jTo").onchange=renderJr;$("bFrom").onchange=$("bTo").onchange=renderBal;
 boot();
