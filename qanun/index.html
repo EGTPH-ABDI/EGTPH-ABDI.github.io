@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111">
+<title>المستشار القانوني — EGTPH</title>
+<script src="../egtph-lock.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap">
+<script src="../egtph-auth.js"></script>
+<script src="../egtph-mostashar.js"></script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#f4f4f2;color:#111;font-family:Cairo,system-ui,sans-serif}
+header{display:flex;align-items:center;gap:8px;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top));background:#111;color:#fff;position:sticky;top:0;z-index:5}
+header a{color:#fff;text-decoration:none;font-size:22px;padding:2px 6px}
+header h1{font-size:17px;margin:0;flex:1;font-weight:900}
+#st{font-size:12px;color:#ccc}
+nav{display:flex;gap:4px;padding:8px;background:#fff;border-bottom:1px solid #ddd;position:sticky;top:50px;z-index:4}
+nav button{flex:1;border:2px solid #111;background:#fff;border-radius:10px;padding:7px;font:inherit;font-weight:700;font-size:14px}
+nav button.on{background:#111;color:#fff}
+main{padding:10px;max-width:900px;margin:auto}
+section{display:none}section.on{display:block}
+.card{background:#fff;border:1px solid #ddd;border-radius:14px;padding:12px;margin-bottom:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{border:2px solid #111;background:#fff;border-radius:10px;padding:7px 12px;font:inherit;font-weight:700;font-size:14px;cursor:pointer}
+.btn.k{background:#111;color:#fff}.btn:disabled{opacity:.4}
+input,select,textarea{font:inherit;font-size:15px;border:1px solid #888;border-radius:8px;padding:6px 8px;background:#fff;color:#111;min-width:0}
+label{display:flex;flex-direction:column;font-size:13px;font-weight:700;gap:3px;flex:1 1 150px}
+.muted{color:#555;font-size:13px}
+.let{display:flex;gap:10px;border-bottom:1px solid #eee;padding:9px 0;cursor:pointer;align-items:center}
+.let img{width:46px;height:60px;object-fit:cover;border:1px solid #999;border-radius:4px;background:#eee}
+.let .t{flex:1;min-width:0}.let .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl{font-weight:900;font-size:13px;border:2px solid #111;border-radius:8px;padding:2px 7px;white-space:nowrap}
+.dl.late{background:#111;color:#fff}
+.dl.ok{border-style:dashed;font-weight:700}
+#view{display:none}
+#pv{display:flex;gap:6px;overflow-x:auto;margin:8px 0}#pv img{height:180px;border:1px solid #999;border-radius:6px}
+.ana{line-height:1.8;font-size:15px}.ana h3{font-size:16px;margin:10px 0 4px}.ana blockquote{margin:6px 0;padding:8px 10px;border-right:4px solid #111;background:#f4f4f4;white-space:pre-wrap}
+.ana ul,.ana ol{padding-right:20px}
+pre.txt{white-space:pre-wrap;font:inherit;font-size:13.5px;background:#fafafa;border:1px solid #ddd;border-radius:8px;padding:8px;max-height:260px;overflow:auto}
+#chatBox{height:calc(100vh - 150px)}
+@media print{header,nav,.np{display:none!important}main{padding:0}.card{border:0}}
+</style>
+</head>
+<body>
+<header><a href="../apps.html" title="اللوحة">→</a><h1>المستشار القانوني</h1><span id="st">…</span></header>
+<nav><button data-t="let" class="on">📨 مراسلات الإدارة</button><button data-t="chat">💬 اسأل المستشار</button></nav>
+<main>
+<section id="t-let" class="on">
+  <div id="listView">
+    <div class="card np">
+      <button class="btn k" id="addBtn">📷 إضافة رسالة من الإدارة (صورة أو PDF)</button>
+      <input type="file" id="file" accept="image/*,application/pdf" hidden>
+      <div class="row" style="margin-top:8px"><label>بحث<input id="q" placeholder="الجهة، الموضوع، المشروع…"></label><label>الحالة<select id="fS"><option value="">الكل</option><option value="open">بانتظار الرد</option><option value="done">تم الرد</option></select></label></div>
+    </div>
+    <div class="card"><div id="list"></div></div>
+  </div>
+  <div id="view">
+    <div class="card np row"><button class="btn" id="back">→ رجوع</button><button class="btn" onclick="print()">🖨️ طباعة</button><button class="btn" id="vDel" style="border-color:#900;color:#900">🗑 حذف</button></div>
+    <div class="card">
+      <div id="vMsg" class="muted"></div>
+      <div class="row">
+        <label>الجهة المرسلة<input id="l_from"></label>
+        <label>الرقم<input id="l_num"></label>
+        <label>التاريخ<input type="date" id="l_date"></label>
+      </div>
+      <div class="row">
+        <label>الموضوع<input id="l_subject"></label>
+        <label>النوع<select id="l_kind"><option>إعذار</option><option>طلب وثائق أو توضيحات</option><option>استدعاء</option><option>أمر بالخدمة</option><option>فسخ أو إنذار بالفسخ</option><option>غرامات أو عقوبات</option><option>رفض أو إلغاء</option><option>إشعار</option><option>أخرى</option></select></label>
+      </div>
+      <div class="row">
+        <label>المشروع / الصفقة<input id="l_proj"></label>
+        <label>آخر أجل للرد<input type="date" id="l_deadline"></label>
+        <label>الحالة<select id="l_status"><option value="open">بانتظار الرد</option><option value="done">تم الرد</option></select></label>
+      </div>
+      <div class="row np" style="margin-top:8px"><button class="btn k" id="vSave">💾 حفظ</button><button class="btn" id="vAna">⚖️ التحليل القانوني ومشروع الرد</button><button class="btn" id="vAsk">💬 سؤال عن هذه الرسالة</button></div>
+      <div id="pv"></div>
+      <details><summary class="muted">نص الرسالة المستخرج</summary><pre class="txt" id="l_text"></pre></details>
+    </div>
+    <div class="card" id="anaCard" style="display:none"><h3 style="margin-top:0">التحليل القانوني</h3><div class="ana" id="ana"></div><div class="muted" id="anaMeta"></div><div class="row np" style="margin-top:6px"><button class="btn" id="copyAna">نسخ</button></div></div>
+  </div>
+</section>
+<section id="t-chat"><div class="card" id="chatBox"></div></section>
+</main>
+<script>
+"use strict";
+var $=function(id){return document.getElementById(id)},E=EGM;
+var db=E.DB("/egtph/qanun"),L={},cur=null,chat=null;
+var F=["from","num","date","subject","kind","proj","deadline","status"];
+function d2(s){if(!s)return"";var p=s.split("-");return p[2]+"/"+p[1]+"/"+p[0]}
+function status(t){$("st").textContent=t}
+function days(dl){if(!dl)return null;var a=new Date(dl+"T23:59:59"),b=new Date();return Math.ceil((a-b)/864e5)}
+function badge(x){
+  if(x.status==="done")return '<span class="dl ok">✓ تم الرد</span>';
+  var d=days(x.deadline);if(d==null)return '<span class="dl ok">بلا أجل</span>';
+  if(d<0)return '<span class="dl late">فات الأجل '+(-d)+' يوم</span>';
+  return '<span class="dl'+(d<=3?" late":"")+'">باقي '+d+' يوم</span>';
+}
+function boot(){
+  status("دخول…");
+  E.init().then(function(){return db.load()}).then(function(){return db.get("/letters")}).then(function(d){L=d||{};status(Object.keys(L).length+" رسالة");renderList()})
+   .catch(function(e){status("خطأ");alert("تعذر التحميل: "+e.message)});
+}
+function renderList(){
+  var q=$("q").value.trim().toLowerCase(),fs=$("fS").value;
+  var A=Object.keys(L).map(function(k){var x=L[k];x.id=k;return x}).filter(function(x){return (!fs||x.status===fs)&&(!q||[x.from,x.subject,x.proj,x.num,x.kind].join(" ").toLowerCase().indexOf(q)>=0)});
+  A.sort(function(a,b){var oa=a.status==="done"?1:0,ob=b.status==="done"?1:0;if(oa!==ob)return oa-ob;return (a.deadline||"9999").localeCompare(b.deadline||"9999")||(b.date||"").localeCompare(a.date||"")});
+  $("list").innerHTML=A.length?A.map(function(x){return '<div class="let" data-id="'+x.id+'"><img src="'+(x.thumb||"")+'" alt=""><div class="t"><b>'+E.esc(x.subject||x.kind||"رسالة")+'</b><span class="muted">'+E.esc(x.from||"—")+' · '+d2(x.date)+(x.proj?' · '+E.esc(x.proj):"")+'</span></div>'+badge(x)+'</div>'}).join(""):'<div class="muted">لا توجد مراسلات. صوّر أول رسالة بزر 📷، وسأقرؤها وأحدد الأجل وأحضّر الرد.</div>';
+  $("list").querySelectorAll(".let").forEach(function(el){el.onclick=function(){openL(L[el.dataset.id])}});
+}
+$("q").oninput=$("fS").onchange=renderList;
+
+function openL(x,pages){
+  cur=x;$("listView").style.display="none";$("view").style.display="block";scrollTo(0,0);
+  F.forEach(function(f){$("l_"+f).value=x[f]||(f==="status"?"open":"")});
+  $("l_text").textContent=x.text||"";$("vMsg").textContent="";$("vDel").style.display=x.id&&L[x.id]?"":"none";
+  $("pv").innerHTML="";
+  if(pages)$("pv").innerHTML=pages.map(function(p){return '<img src="'+p.data+'">'}).join("");
+  else if(x.file)E.loadFile(db,x.id,x.file).then(function(ps){$("pv").innerHTML=ps.map(function(p){return '<img src="'+p+'">'}).join("")});
+  showAna();
+}
+function showAna(){
+  if(cur&&cur.analysis){$("anaCard").style.display="block";$("ana").innerHTML=E.md(cur.analysis);$("anaMeta").innerHTML=(cur.sources||[]).map(function(s){return '['+s.n+'] <a href="'+E.esc(s.url)+'" target="_blank" rel="noopener">'+E.esc(s.title)+' — المادة '+E.esc(s.article)+'</a>'}).join("<br>")+(cur.provider?"<br>أجاب: "+E.esc(cur.provider):"")}
+  else $("anaCard").style.display="none";
+}
+$("back").onclick=function(){$("view").style.display="none";$("listView").style.display="block";renderList()};
+function collect(){F.forEach(function(f){cur[f]=$("l_"+f).value});return cur}
+function persist(){
+  var x=collect(),id=x.id||E.uid(),p=Promise.resolve();x.id=id;x.at=Date.now();
+  if(x._pages){var pg=x._pages;delete x._pages;p=E.thumbOf(pg[0].data).then(function(t){x.thumb=t;return E.saveFile(db,id,pg)}).then(function(f){x.file=f})}
+  return p.then(function(){var c=Object.assign({},x);delete c.id;return db.put("/letters/"+id,c)}).then(function(){L[id]=x;$("vDel").style.display="";status(Object.keys(L).length+" رسالة")});
+}
+$("vSave").onclick=function(){var b=this;b.disabled=true;persist().then(function(){$("vMsg").textContent="✓ حُفظت"}).catch(function(e){alert("تعذر الحفظ: "+e.message)}).then(function(){b.disabled=false})};
+$("vDel").onclick=function(){if(!cur||!L[cur.id]||!confirm("حذف هذه الرسالة نهائيا؟"))return;var id=cur.id,base=(cur.file||{}).base||0;db.del("/letters/"+id).then(function(){return db.del("/files/"+id,base).catch(function(){})}).then(function(){delete L[id];$("back").onclick()}).catch(function(e){alert(e.message)})};
+
+// قراءة رسالة جديدة: نسخ النص ثم استخراج البيانات
+$("addBtn").onclick=function(){$("file").click()};
+$("file").onchange=function(){
+  var f=this.files[0];this.value="";if(!f)return;status("تجهيز الملف…");
+  E.filePages(f,6).then(function(pages){
+    var x={status:"open",kind:"أخرى",_pages:pages};openL(x,pages);$("vMsg").textContent="⏳ أقرأ الرسالة…";
+    var texts=[],p=Promise.resolve();
+    pages.slice(0,4).forEach(function(pg,i){p=p.then(function(){return E.api("/ocr",{image:{mime:"image/jpeg",data:pg.data.split(",")[1]},hint:"رسالة إدارية جزائرية لمؤسسة أشغال عمومية"}).then(function(d){texts.push(d.text)})})});
+    return p.then(function(){
+      x.text=texts.join("\n\n— صفحة —\n\n");$("l_text").textContent=x.text;$("vMsg").textContent="⏳ أستخرج الجهة والموضوع والأجل…";
+      var today=new Date().toISOString().slice(0,10);
+      return E.api("/ai",{json:true,max:800,temperature:0,raw:true,prompt:'اليوم '+today+'. من نص هذه الرسالة الإدارية استخرج JSON فقط: {"from":"الجهة المرسلة","num":"رقم الرسالة","date":"YYYY-MM-DD","subject":"الموضوع","kind":"أحد: إعذار، طلب وثائق أو توضيحات، استدعاء، أمر بالخدمة، فسخ أو إنذار بالفسخ، غرامات أو عقوبات، رفض أو إلغاء، إشعار، أخرى","proj":"المشروع أو الصفقة","deadline_days":عدد أيام المهلة المذكورة أو null,"deadline":"YYYY-MM-DD آخر أجل محسوب من تاريخ الرسالة إن أمكن، وإلا فارغ"}\n\nالنص:\n'+x.text.slice(0,12000)});
+    }).then(function(d){
+      var j=d.data||{};["from","num","subject","proj"].forEach(function(k){if(j[k])x[k]=j[k]});
+      if(/^\d{4}-\d\d-\d\d$/.test(j.date||""))x.date=j.date;if(/^\d{4}-\d\d-\d\d$/.test(j.deadline||""))x.deadline=j.deadline;
+      if(j.kind)x.kind=j.kind;
+      if(!x.deadline&&j.deadline_days&&x.date){var dd=new Date(x.date);dd.setDate(dd.getDate()+(+j.deadline_days));x.deadline=dd.toISOString().slice(0,10)}
+      openL(x,pages);x._pages=pages;
+      $("vMsg").textContent="✓ قُرئت الرسالة — راجع البيانات، خاصة آخر أجل للرد، ثم احفظ أو اطلب التحليل القانوني.";
+    });
+  }).catch(function(e){$("vMsg").textContent="⚠️ تعذرت القراءة الآلية: "+e.message+" — أدخل البيانات يدويا."}).then(function(){status(Object.keys(L).length+" رسالة")});
+};
+
+// التحليل القانوني ومشروع الرد
+$("vAna").onclick=function(){
+  var b=this,x=collect();if(!x.text&&!x.subject){alert("لا يوجد نص للرسالة");return}
+  b.disabled=true;$("anaCard").style.display="block";$("ana").innerHTML="⏳ أبحث في الجريدة الرسمية وأحضّر التحليل ومشروع الرد…";$("anaMeta").textContent="";
+  var q="وصلتني هذه الرسالة من "+(x.from||"الإدارة")+" بتاريخ "+d2(x.date)+(x.proj?" بخصوص المشروع: "+x.proj:"")+".\nالموضوع: "+(x.subject||"")+"\nآخر أجل: "+(x.deadline?d2(x.deadline):"غير محدد")+"\n\nنص الرسالة:\n"+(x.text||"").slice(0,10000)+"\n\nأعطني التحليل القانوني الكامل ومشروع الرد الرسمي باسم مؤسسة EGTPH ABDI YOUSSOUF ISLAM.";
+  E.api("/chat",{mode:"law",messages:[{role:"user",content:q}]}).then(function(d){
+    x.analysis=d.answer;x.sources=d.sources;x.provider=d.provider;showAna();return persist();
+  }).catch(function(e){$("ana").innerHTML="⚠️ "+E.esc(e.message)}).then(function(){b.disabled=false});
+};
+$("copyAna").onclick=function(){var t=cur&&cur.analysis||"";(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){$("copyAna").textContent="✓ نُسخ"},function(){prompt("انسخ:",t)})};
+$("vAsk").onclick=function(){
+  var x=collect();tab("chat");
+  setTimeout(function(){chat.ask("بخصوص رسالة "+(x.from||"الإدارة")+" المؤرخة في "+d2(x.date)+" (الموضوع: "+(x.subject||"")+"):\n"+(x.text||"").slice(0,6000)+"\n\nسؤالي: ")},50);
+};
+
+function tab(t){
+  document.querySelectorAll("nav button").forEach(function(x){x.classList.toggle("on",x.dataset.t===t)});
+  document.querySelectorAll("section").forEach(function(s){s.classList.toggle("on",s.id==="t-"+t)});
+  if(t==="chat"&&!chat)chat=E.chat($("chatBox"),{mode:"law",key:"qanun",title:"⚖️ المستشار القانوني",intro:"الصفقات العمومية، الإعذار، الطعون، العمل، الضرائب… أجيب بالمواد من الجريدة الرسمية.",examples:["ما هي آجال الطعن في المنح المؤقت للصفقة حسب القانون 23-12؟","متى يحق للمصلحة المتعاقدة فسخ الصفقة من جانب واحد؟","كيف تحسب غرامات التأخير وهل يمكن الإعفاء منها؟"]});
+}
+document.querySelectorAll("nav button").forEach(function(b){b.onclick=function(){tab(b.dataset.t)}});
+boot();
+</script>
+</body>
+</html>

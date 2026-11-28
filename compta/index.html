@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111">
+<title>المحاسبة والجباية — EGTPH</title>
+<script src="../egtph-lock.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap">
+<script src="../egtph-auth.js"></script>
+<script src="../egtph-mostashar.js"></script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#f4f4f2;color:#111;font-family:Cairo,system-ui,sans-serif}
+header{display:flex;align-items:center;gap:8px;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top));background:#111;color:#fff;position:sticky;top:0;z-index:5}
+header a{color:#fff;text-decoration:none;font-size:22px;padding:2px 6px}
+header h1{font-size:17px;margin:0;flex:1;font-weight:900}
+#st{font-size:12px;color:#ccc}
+nav{display:flex;gap:4px;overflow-x:auto;padding:8px;background:#fff;border-bottom:1px solid #ddd;position:sticky;top:50px;z-index:4}
+nav button{flex:none;border:2px solid #111;background:#fff;border-radius:10px;padding:6px 11px;font:inherit;font-weight:700;font-size:14px}
+nav button.on{background:#111;color:#fff}
+main{padding:10px;max-width:1000px;margin:auto}
+section{display:none}section.on{display:block}
+.card{background:#fff;border:1px solid #ddd;border-radius:14px;padding:12px;margin-bottom:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{border:2px solid #111;background:#fff;border-radius:10px;padding:7px 12px;font:inherit;font-weight:700;font-size:14px;cursor:pointer}
+.btn.k{background:#111;color:#fff}
+.btn:disabled{opacity:.4}
+input,select,textarea{font:inherit;font-size:15px;border:1px solid #888;border-radius:8px;padding:6px 8px;background:#fff;color:#111;min-width:0}
+label{display:flex;flex-direction:column;font-size:13px;font-weight:700;gap:3px;flex:1 1 140px}
+table{width:100%;border-collapse:collapse;font-size:13.5px;background:#fff}
+th,td{border:1px solid #bbb;padding:5px 6px;text-align:right;vertical-align:top}
+th{background:#eee}
+td.n,th.n{text-align:left;direction:ltr;white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.tot td{font-weight:900;background:#f0f0f0}
+.tw{overflow-x:auto}
+.muted{color:#555;font-size:13px}
+.tag{display:inline-block;border:1px solid #111;border-radius:6px;padding:0 6px;font-size:12px}
+.inv{display:flex;gap:10px;align-items:center;border-bottom:1px solid #eee;padding:8px 0;cursor:pointer}
+.inv img{width:46px;height:58px;object-fit:cover;border:1px solid #999;border-radius:4px;background:#eee}
+.inv .t{flex:1;min-width:0}
+.inv .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.inv .a{text-align:left;font-weight:900;direction:ltr;white-space:nowrap}
+#dlg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;z-index:20;overflow-y:auto;padding:10px}
+#dlg .p{background:#fff;border-radius:14px;max-width:720px;margin:20px auto;padding:14px}
+#pv{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px}#pv img{height:160px;border:1px solid #999;border-radius:6px}
+#chatBox{height:calc(100vh - 150px)}
+.big{font-size:20px;font-weight:900;direction:ltr;text-align:left}
+@media print{header,nav,.np{display:none!important}main{padding:0;max-width:none}.card{border:0}section{display:none!important}section.on{display:block!important}}
+</style>
+</head>
+<body>
+<header><a href="../apps.html" title="اللوحة">→</a><h1>المحاسبة والجباية</h1><span id="st">…</span></header>
+<nav>
+  <button data-t="inv" class="on">🧾 الفواتير</button>
+  <button data-t="jr">📒 اليومية</button>
+  <button data-t="bal">⚖️ الميزان</button>
+  <button data-t="tva">🏛️ الرسم G50</button>
+  <button data-t="chat">💬 المستشار</button>
+  <button data-t="set">⚙️</button>
+</nav>
+<main>
+<!-- الفواتير -->
+<section id="t-inv" class="on">
+  <div class="card np">
+    <div class="row">
+      <button class="btn k" id="addBtn">📷 إضافة فاتورة (صورة أو PDF)</button>
+      <button class="btn" id="addManual">✍️ إدخال يدوي</button>
+      <input type="file" id="file" accept="image/*,application/pdf" hidden>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label>الشهر<input type="month" id="fMonth"></label>
+      <label>النوع<select id="fType"><option value="">الكل</option><option value="vente">مبيعات (فواتيري)</option><option value="achat">مشتريات (فواتير الموردين)</option></select></label>
+      <label>بحث<input id="fQ" placeholder="مورد، زبون، رقم، صفقة…"></label>
+    </div>
+  </div>
+  <div class="card"><div id="sumInv" class="muted"></div><div id="invList"></div></div>
+</section>
+<!-- اليومية -->
+<section id="t-jr">
+  <div class="card np row"><label>من<input type="date" id="jFrom"></label><label>إلى<input type="date" id="jTo"></label><button class="btn" id="jCsv">⬇️ Excel</button><button class="btn" onclick="print()">🖨️ طباعة</button></div>
+  <div class="card"><h3 style="margin:0 0 6px">دفتر اليومية</h3><div class="muted">القيود تُولَّد آليا من الفواتير حسب المخطط المحاسبي الوطني (SCF). راجعها مع محاسبك قبل الاعتماد.</div><div class="tw" id="jr"></div></div>
+</section>
+<!-- الميزان -->
+<section id="t-bal">
+  <div class="card np row"><label>من<input type="date" id="bFrom"></label><label>إلى<input type="date" id="bTo"></label><button class="btn" id="bCsv">⬇️ Excel</button><button class="btn" onclick="print()">🖨️ طباعة</button></div>
+  <div class="card"><h3 style="margin:0 0 6px">ميزان المراجعة</h3><div class="tw" id="bal"></div></div>
+</section>
+<!-- الرسم -->
+<section id="t-tva">
+  <div class="card np row">
+    <label>الشهر<input type="month" id="tMonth"></label>
+    <label>الرسم على المبيعات يُحسب حسب<select id="tMode"><option value="enc">تاريخ التحصيل (نظام التحصيلات — الأشغال والخدمات)</option><option value="fac">تاريخ الفاتورة</option></select></label>
+    <button class="btn" onclick="print()">🖨️ طباعة</button>
+  </div>
+  <div class="card" id="tva"></div>
+</section>
+<!-- المستشار -->
+<section id="t-chat"><div class="card" id="chatBox"></div></section>
+<!-- الإعدادات -->
+<section id="t-set">
+  <div class="card">
+    <h3 style="margin-top:0">التخزين (Firebase)</h3>
+    <div id="bases" class="muted"></div>
+    <p class="muted">عندما تقترب قاعدة من 900 ميغابايت تذهب البيانات الجديدة تلقائيا إلى القاعدة التالية. لإضافة قاعدة: أنشئ مشروع Firebase جديدا (Realtime Database + تسجيل الدخول بنفس البريد) والصق عنوانه ومفتاحه هنا.</p>
+    <div class="row"><label>عنوان القاعدة<input id="nbUrl" placeholder="https://xxx-default-rtdb.europe-west1.firebasedatabase.app"></label><label>مفتاح API<input id="nbKey" placeholder="AIza…"></label><button class="btn" id="nbAdd">إضافة</button></div>
+  </div>
+  <div class="card"><h3 style="margin-top:0">الحسابات المستعملة في القيود</h3><div class="muted" id="accHelp"></div></div>
+</section>
+</main>
+
+<div id="dlg"><div class="p">
+  <h3 style="margin-top:0" id="dTitle">فاتورة</h3>
+  <div id="pv"></div>
+  <div id="dMsg" class="muted"></div>
+  <div class="row">
+    <label>النوع<select id="i_type"><option value="vente">مبيعات (فاتورة صادرة مني)</option><option value="achat">مشتريات (فاتورة مورد)</option></select></label>
+    <label>رقم الفاتورة<input id="i_num"></label>
+    <label>التاريخ<input type="date" id="i_date"></label>
+  </div>
+  <div class="row">
+    <label>الطرف الآخر (زبون/مورد)<input id="i_party"></label>
+    <label>NIF الطرف الآخر<input id="i_nif"></label>
+  </div>
+  <div class="row">
+    <label>الموضوع<input id="i_obj"></label>
+    <label>الصفقة / المشروع<input id="i_proj"></label>
+  </div>
+  <div class="row">
+    <label>الحساب (SCF)<select id="i_acc"></select></label>
+  </div>
+  <div class="row">
+    <label>المبلغ خارج الرسم<input id="i_ht" inputmode="decimal"></label>
+    <label>نسبة الرسم<select id="i_rate"><option value="19">19%</option><option value="9">9%</option><option value="0">0% / معفى</option></select></label>
+    <label>الرسم TVA<input id="i_tva" inputmode="decimal"></label>
+  </div>
+  <div class="row">
+    <label>الطابع<input id="i_timbre" inputmode="decimal" value="0"></label>
+    <label>المجموع TTC<input id="i_ttc" inputmode="decimal"></label>
+  </div>
+  <div class="row">
+    <label>الحالة<select id="i_paid"><option value="0">غير مدفوعة</option><option value="1">مدفوعة</option></select></label>
+    <label>طريقة الدفع<select id="i_mode"><option value="512">بنك (صك/تحويل)</option><option value="53">نقدا</option></select></label>
+    <label>تاريخ الدفع<input type="date" id="i_pdate"></label>
+  </div>
+  <div id="dCheck" class="muted" style="margin:6px 0"></div>
+  <div class="row" style="justify-content:space-between;margin-top:10px">
+    <div class="row"><button class="btn k" id="dSave">💾 حفظ</button><button class="btn" id="dClose">إلغاء</button></div>
+    <button class="btn" id="dDel" style="border-color:#900;color:#900">🗑 حذف</button>
+  </div>
+</div></div>
+
+<script>
+"use strict";
+var $=function(id){return document.getElementById(id)}, E=EGM;
+var db=E.DB("/egtph/compta"), INV={}, editing=null, pending=null;
+
+// الحسابات حسب المخطط المحاسبي الوطني (SCF)
+var ACC={
+ "411":"الزبائن","401":"الموردون","512":"البنك","53":"الصندوق",
+ "4457":"الرسم على القيمة المضافة المحصّل","4456":"الرسم على القيمة المضافة القابل للخصم","447":"ضرائب ورسوم أخرى (الطابع)",
+ "704":"مبيعات الأشغال","706":"تقديم الخدمات",
+ "601":"مشتريات المواد الأولية","602":"مشتريات التموينات الأخرى","604":"مشتريات الدراسات والخدمات","605":"مشتريات العتاد والأشغال",
+ "607":"مشتريات غير مخزنة (وقود، لوازم)","611":"المقاولة من الباطن","613":"الإيجارات","615":"الصيانة والإصلاح","616":"أقساط التأمين",
+ "622":"أتعاب الوسطاء والمستشارين","624":"نقل البضائع","626":"البريد والاتصالات","627":"الخدمات البنكية","645":"ضرائب ورسوم أخرى (طابع المشتريات)",
+ "215":"التجهيزات التقنية والعتاد (تثبيتات)","218":"تثبيتات مادية أخرى"
+};
+var SALE=["704","706"], BUY=["601","602","604","605","607","611","613","615","616","622","624","626","627","215","218"];
+function accName(a){return a+" — "+(ACC[a]||"")}
+function d2(s){if(!s)return"";var p=s.split("-");return p[2]+"/"+p[1]+"/"+p[0]}
+function m(n){return E.money(n)}
+
+function fillAcc(type,sel){$("i_acc").innerHTML=(type==="vente"?SALE:BUY).map(function(a){return '<option value="'+a+'">'+E.esc(accName(a))+'</option>'}).join("");if(sel)$("i_acc").value=sel}
+
+// ───── التحميل ─────
+function status(t){$("st").textContent=t}
+function boot(){
+  status("دخول…");
+  E.init().then(function(){status("تحميل…");return db.load()}).then(function(){return db.get("/invoices")}).then(function(d){
+    INV=d||{};status(Object.keys(INV).length+" فاتورة");renderAll();
+  }).catch(function(e){status("خطأ");alert("تعذر التحميل: "+e.message)});
+}
+function list(){return Object.keys(INV).map(function(k){var x=INV[k];x.id=k;return x}).sort(function(a,b){return (b.date||"").localeCompare(a.date||"")})}
+
+// ───── الفواتير ─────
+function renderInv(){
+  var mo=$("fMonth").value,ty=$("fType").value,q=$("fQ").value.trim().toLowerCase();
+  var L=list().filter(function(x){return (!mo||(x.date||"").slice(0,7)===mo)&&(!ty||x.type===ty)&&(!q||[x.num,x.party,x.obj,x.proj,x.nif].join(" ").toLowerCase().indexOf(q)>=0)});
+  var s={vente:{ht:0,tva:0,ttc:0},achat:{ht:0,tva:0,ttc:0}};
+  L.forEach(function(x){var t=s[x.type]||s.achat;t.ht+=+x.ht||0;t.tva+=+x.tva||0;t.ttc+=+x.ttc||0});
+  $("sumInv").innerHTML="المبيعات: "+m(s.vente.ht)+" خ.ر — رسم "+m(s.vente.tva)+" دج<br>المشتريات: "+m(s.achat.ht)+" خ.ر — رسم "+m(s.achat.tva)+" دج";
+  $("invList").innerHTML=L.length?L.map(function(x){return '<div class="inv" data-id="'+x.id+'"><img src="'+(x.thumb||"")+'" alt=""><div class="t"><b>'+E.esc(x.party||"—")+'</b><span class="muted">'+(x.type==="vente"?'<span class="tag">مبيعات</span> ':'<span class="tag">مشتريات</span> ')+'رقم '+E.esc(x.num||"—")+' · '+d2(x.date)+(x.paid==1?' · ✓ مدفوعة':' · غير مدفوعة')+'</span></div><div class="a">'+m(x.ttc)+'</div></div>'}).join(""):'<div class="muted">لا توجد فواتير. أضف أول فاتورة بزر 📷.</div>';
+  $("invList").querySelectorAll(".inv").forEach(function(el){el.onclick=function(){openInv(INV[el.dataset.id])}});
+}
+$("fMonth").oninput=$("fType").onchange=$("fQ").oninput=renderInv;
+
+// ───── نافذة الفاتورة ─────
+var F=["type","num","date","party","nif","obj","proj","acc","ht","rate","tva","timbre","ttc","paid","mode","pdate"];
+function openInv(x,pages){
+  editing=x&&x.id?x.id:null;pending=pages||null;
+  x=x||{type:"achat",rate:19,timbre:0,paid:0,mode:"512"};
+  fillAcc(x.type,x.acc);
+  F.forEach(function(f){if(f==="acc")return;var el=$("i_"+f);var v=x[f];if(["ht","tva","timbre","ttc"].indexOf(f)>=0)v=v!=null&&v!==""?m(v):"";el.value=v==null?"":v});
+  $("dTitle").textContent=editing?"تعديل الفاتورة":"فاتورة جديدة";$("dDel").style.display=editing?"":"none";
+  $("pv").innerHTML="";$("dMsg").textContent="";
+  if(pages)$("pv").innerHTML=pages.map(function(p){return '<img src="'+p.data+'">'}).join("");
+  else if(editing&&x.file){E.loadFile(db,editing,x.file).then(function(ps){$("pv").innerHTML=ps.map(function(p){return '<img src="'+p+'">'}).join("")})}
+  check();$("dlg").style.display="block";
+}
+$("i_type").onchange=function(){fillAcc(this.value)};
+function recalc(src){
+  var ht=E.num($("i_ht").value),r=+$("i_rate").value,tv=E.num($("i_tva").value),tb=E.num($("i_timbre").value);
+  if(src==="ht"||src==="rate"){tv=Math.round(ht*r)/100;$("i_tva").value=m(tv)}
+  if(src!=="ttc")$("i_ttc").value=m(ht+tv+tb);
+  check();
+}
+["ht","rate","tva","timbre"].forEach(function(f){$("i_"+f).addEventListener("change",function(){recalc(f)})});
+$("i_ttc").addEventListener("change",function(){recalc("ttc")});
+function check(){
+  var ht=E.num($("i_ht").value),r=+$("i_rate").value,tv=E.num($("i_tva").value),tb=E.num($("i_timbre").value),tt=E.num($("i_ttc").value),w=[];
+  if(Math.abs(Math.round(ht*r)/100-tv)>1)w.push("⚠️ الرسم لا يساوي "+r+"% من المبلغ خارج الرسم ("+m(Math.round(ht*r)/100)+")");
+  if(Math.abs(ht+tv+tb-tt)>1)w.push("⚠️ المجموع لا يساوي خ.ر + الرسم + الطابع ("+m(ht+tv+tb)+")");
+  $("dCheck").innerHTML=w.join("<br>")||(ht?"✓ الحساب متطابق":"");
+}
+$("dClose").onclick=function(){$("dlg").style.display="none"};
+$("dSave").onclick=function(){
+  var x={};F.forEach(function(f){x[f]=$("i_"+f).value});
+  ["ht","tva","timbre","ttc"].forEach(function(f){x[f]=E.num(x[f])});x.rate=+x.rate;x.paid=+x.paid;
+  if(!x.date||!x.ttc){alert("التاريخ والمجموع ضروريان");return}
+  if(x.paid&&!x.pdate)x.pdate=x.date;
+  var id=editing||E.uid(),old=INV[id]||{},btn=this;btn.disabled=true;
+  x.file=old.file||null;x.thumb=old.thumb||null;x.at=Date.now();
+  var p=Promise.resolve();
+  if(pending&&pending.length){p=E.thumbOf(pending[0].data).then(function(t){x.thumb=t;return E.saveFile(db,id,pending)}).then(function(f){x.file=f})}
+  p.then(function(){return db.put("/invoices/"+id,x)}).then(function(){x.id=id;INV[id]=x;$("dlg").style.display="none";renderAll();status(Object.keys(INV).length+" فاتورة")})
+   .catch(function(e){alert("تعذر الحفظ: "+e.message)}).then(function(){btn.disabled=false});
+};
+$("dDel").onclick=function(){
+  if(!editing||!confirm("حذف هذه الفاتورة نهائيا؟"))return;var id=editing,base=(INV[id].file||{}).base||0;
+  db.del("/invoices/"+id).then(function(){return db.del("/files/"+id,base).catch(function(){})}).then(function(){delete INV[id];$("dlg").style.display="none";renderAll()}).catch(function(e){alert(e.message)});
+};
+
+// ───── قراءة الفاتورة بالذكاء الاصطناعي ─────
+$("addManual").onclick=function(){openInv(null)};
+$("addBtn").onclick=function(){$("file").click()};
+$("file").onchange=function(){
+  var f=this.files[0];this.value="";if(!f)return;
+  status("تجهيز الملف…");
+  E.filePages(f,6).then(function(pages){
+    openInv(null,pages);$("dMsg").textContent="⏳ أقرأ الفاتورة بالذكاء الاصطناعي…";
+    return E.api("/ai",{json:true,max:1500,temperature:0,image:{mime:"image/jpeg",data:pages[0].data.split(",")[1]},
+      system:"أنت محاسب جزائري. تستخرج بيانات الفاتورة بدقة كما هي مكتوبة، دون تخمين. المؤسسة صاحبة البرنامج: EGTPH ABDI YOUSSOUF ISLAM.",
+      prompt:'استخرج من صورة الفاتورة هذا JSON فقط: {"type":"vente إذا كانت الفاتورة صادرة من EGTPH ABDI YOUSSOUF ISLAM، وإلا achat","num":"","date":"YYYY-MM-DD","party":"اسم الطرف الآخر (الزبون إذا كانت vente، المورد إذا كانت achat)","nif":"NIF الطرف الآخر إن وجد","obj":"موضوع مختصر","proj":"الصفقة أو المشروع إن ذُكر","ht":0,"rate":19,"tva":0,"timbre":0,"ttc":0,"cash":false,"category":"أحد: travaux, services, materiaux, carburant, location, entretien, soustraitance, transport, telecom, banque, assurance, materiel, autre"} المبالغ أرقام عشرية (نقطة للكسور) دون فواصل آلاف. إذا لم يظهر حقل اتركه فارغا أو 0.'
+    }).then(function(d){
+      var x=d.data||{};
+      var catAcc={materiaux:"601",carburant:"607",location:"613",entretien:"615",soustraitance:"611",transport:"624",telecom:"626",banque:"627",assurance:"616",materiel:"215",services:"604",autre:"602"};
+      var cur={type:x.type==="vente"?"vente":"achat",num:x.num||"",date:/^\d{4}-\d\d-\d\d$/.test(x.date||"")?x.date:"",party:x.party||"",nif:x.nif||"",obj:x.obj||"",proj:x.proj||"",
+        ht:E.num(x.ht),rate:[19,9,0].indexOf(+x.rate)>=0?+x.rate:19,tva:E.num(x.tva),timbre:E.num(x.timbre),ttc:E.num(x.ttc),paid:x.cash?1:0,mode:x.cash?"53":"512"};
+      cur.acc=cur.type==="vente"?(x.category==="services"?"706":"704"):(catAcc[x.category]||"602");
+      if(!cur.ttc&&cur.ht)cur.ttc=cur.ht+cur.tva+cur.timbre;
+      openInv(cur,pages);$("dMsg").textContent="✓ قرأها "+d.provider+" — راجع كل الحقول قبل الحفظ.";
+    });
+  }).catch(function(e){$("dMsg").textContent="⚠️ تعذرت القراءة الآلية ("+e.message+") — أدخل البيانات يدويا."}).then(function(){status(Object.keys(INV).length+" فاتورة")});
+};
+
+// ───── القيود (SCF) ─────
+function entries(){
+  var J=[];
+  list().slice().reverse().forEach(function(x){
+    var lab=(x.type==="vente"?"فاتورة رقم ":"فاتورة مورد رقم ")+(x.num||"—")+" — "+(x.party||"");
+    var ht=+x.ht||0,tv=+x.tva||0,tb=+x.timbre||0,tt=+x.ttc||(ht+tv+tb);
+    if(x.type==="vente"){
+      J.push({d:x.date,ref:x.num,lab:lab,lines:[["411",tt,0],[x.acc||"704",0,ht],["4457",0,tv],["447",0,tb]]});
+      if(x.paid==1)J.push({d:x.pdate||x.date,ref:x.num,lab:"تحصيل "+lab,lines:[[x.mode||"512",tt,0],["411",0,tt]]});
+    }else{
+      J.push({d:x.date,ref:x.num,lab:lab,lines:[[x.acc||"602",ht,0],["4456",tv,0],["645",tb,0],["401",0,tt]]});
+      if(x.paid==1)J.push({d:x.pdate||x.date,ref:x.num,lab:"تسديد "+lab,lines:[["401",tt,0],[x.mode||"512",0,tt]]});
+    }
+  });
+  J.forEach(function(e){e.lines=e.lines.filter(function(l){return Math.abs(l[1])+Math.abs(l[2])>0.004})});
+  return J.sort(function(a,b){return (a.d||"").localeCompare(b.d||"")});
+}
+function inRange(d,f,t){return (!f||d>=f)&&(!t||d<=t)}
+function renderJr(){
+  var f=$("jFrom").value,t=$("jTo").value,J=entries().filter(function(e){return inRange(e.d,f,t)}),D=0,C=0,h=[];
+  J.forEach(function(e,i){e.lines.forEach(function(l,k){D+=l[1];C+=l[2];h.push("<tr>"+(k===0?'<td rowspan="'+e.lines.length+'">'+d2(e.d)+'</td>':"")+'<td>'+(l[2]&&!l[1]?"&nbsp;&nbsp;&nbsp;&nbsp;":"")+E.esc(accName(l[0]))+'</td>'+(k===0?'<td rowspan="'+e.lines.length+'">'+E.esc(e.lab)+'</td>':"")+'<td class="n">'+(l[1]?m(l[1]):"")+'</td><td class="n">'+(l[2]?m(l[2]):"")+"</td></tr>")})});
+  $("jr").innerHTML='<table><tr><th>التاريخ</th><th>الحساب</th><th>البيان</th><th class="n">مدين</th><th class="n">دائن</th></tr>'+h.join("")+'<tr class="tot"><td colspan="3">المجموع'+(Math.abs(D-C)>0.01?" ⚠️ غير متوازن":" ✓ متوازن")+'</td><td class="n">'+m(D)+'</td><td class="n">'+m(C)+"</td></tr></table>";
+}
+function balance(f,t){
+  var B={};entries().filter(function(e){return inRange(e.d,f,t)}).forEach(function(e){e.lines.forEach(function(l){var b=B[l[0]]=B[l[0]]||{d:0,c:0};b.d+=l[1];b.c+=l[2]})});
+  return Object.keys(B).sort().map(function(a){return {a:a,d:B[a].d,c:B[a].c}});
+}
+function renderBal(){
+  var R=balance($("bFrom").value,$("bTo").value),D=0,C=0,SD=0,SC=0;
+  $("bal").innerHTML='<table><tr><th>الحساب</th><th class="n">مجموع المدين</th><th class="n">مجموع الدائن</th><th class="n">رصيد مدين</th><th class="n">رصيد دائن</th></tr>'+R.map(function(r){D+=r.d;C+=r.c;var s=r.d-r.c;if(s>0)SD+=s;else SC-=s;return '<tr><td>'+E.esc(accName(r.a))+'</td><td class="n">'+m(r.d)+'</td><td class="n">'+m(r.c)+'</td><td class="n">'+(s>0.004?m(s):"")+'</td><td class="n">'+(s<-0.004?m(-s):"")+"</td></tr>"}).join("")+'<tr class="tot"><td>المجموع</td><td class="n">'+m(D)+'</td><td class="n">'+m(C)+'</td><td class="n">'+m(SD)+'</td><td class="n">'+m(SC)+"</td></tr></table>";
+}
+
+// ───── الرسم على القيمة المضافة (ملخص G50) ─────
+function renderTva(){
+  var mo=$("tMonth").value,mode=$("tMode").value;if(!mo){$("tva").innerHTML="اختر الشهر.";return}
+  var col=0,ded=0,tb=0,nv=0,na=0,np=0;
+  list().forEach(function(x){
+    if(x.type==="vente"){
+      var d=mode==="enc"?(x.paid==1?(x.pdate||x.date):""):x.date;
+      if(d&&d.slice(0,7)===mo){col+=+x.tva||0;tb+=+x.timbre||0;nv++}
+      if(mode==="enc"&&x.paid!=1&&(x.date||"").slice(0,7)<=mo)np++;
+    }else if((x.date||"").slice(0,7)===mo){ded+=+x.tva||0;na++}
+  });
+  var net=col-ded;
+  $("tva").innerHTML='<h3 style="margin-top:0">ملخص الرسم لشهر '+mo.split("-").reverse().join("/")+'</h3><table>'+
+   '<tr><td>الرسم على القيمة المضافة المحصّل (المبيعات: '+nv+' فاتورة)</td><td class="n">'+m(col)+'</td></tr>'+
+   '<tr><td>الرسم القابل للخصم (المشتريات: '+na+' فاتورة)</td><td class="n">'+m(ded)+'</td></tr>'+
+   '<tr class="tot"><td>'+(net>=0?"الرسم الواجب الدفع":"قرض الرسم (يُنقل للشهر الموالي)")+'</td><td class="n">'+m(Math.abs(net))+'</td></tr>'+
+   '<tr><td>حقوق الطابع المحصّلة (فواتير نقدية)</td><td class="n">'+m(tb)+'</td></tr></table>'+
+   '<p class="muted">• التصريح والدفع بـ G50 قبل يوم 20 من الشهر الموالي.<br>• '+(mode==="enc"?"الأشغال والخدمات تخضع لنظام التحصيلات: يُحسب الرسم عند قبض المبلغ. "+(np?np+" فاتورة مبيعات غير مدفوعة لم تُحسب بعد.":""):"الحساب حسب تاريخ الفاتورة.")+'<br>• الاقتطاعات من الأجور (IRG) وباقي البنود تُضاف من برنامج الأجور. راجع الأرقام مع محاسبك قبل التصريح.</p>';
+}
+
+// ───── Excel (CSV) ─────
+function csv(name,rows){
+  var s="﻿"+rows.map(function(r){return r.map(function(c){c=String(c==null?"":c);return /[;"\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(";")}).join("\r\n");
+  var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([s],{type:"text/csv;charset=utf-8"}));a.download=name+".csv";a.click();
+}
+function xn(n){return n?String((Math.round(n*100)/100).toFixed(2)).replace(".",","):""}
+$("jCsv").onclick=function(){var r=[["التاريخ","الحساب","اسم الحساب","البيان","المرجع","مدين","دائن"]];entries().filter(function(e){return inRange(e.d,$("jFrom").value,$("jTo").value)}).forEach(function(e){e.lines.forEach(function(l){r.push([d2(e.d),l[0],ACC[l[0]]||"",e.lab,e.ref||"",xn(l[1]),xn(l[2])])})});csv("يومية_EGTPH",r)};
+$("bCsv").onclick=function(){var r=[["الحساب","الاسم","مدين","دائن","رصيد مدين","رصيد دائن"]];balance($("bFrom").value,$("bTo").value).forEach(function(b){var s=b.d-b.c;r.push([b.a,ACC[b.a]||"",xn(b.d),xn(b.c),s>0?xn(s):"",s<0?xn(-s):""])});csv("ميزان_EGTPH",r)};
+
+// ───── الإعدادات ─────
+function renderSet(){
+  $("bases").innerHTML=db.bases.map(function(b,i){return (i===0?"القاعدة الرئيسية (ملف المؤسسة)":"قاعدة "+(i+1)+" — "+E.esc(b.label||b.url))+": "+((db.usage[i]||0)/1048576).toFixed(1)+" ميغابايت مستعملة من الملفات"}).join("<br>");
+  $("accHelp").innerHTML="المبيعات: 411 الزبائن ← 704/706، والرسم في 4457، والطابع في 447. المشتريات: 60x/61x/62x أو 215 للعتاد، والرسم القابل للخصم في 4456، والدائن 401. الدفع: 512 البنك أو 53 الصندوق.";
+}
+$("nbAdd").onclick=function(){var u=$("nbUrl").value,k=$("nbKey").value;if(!/^https:\/\/.+firebase/.test(u)||!/^AIza/.test(k)){alert("تحقق من العنوان والمفتاح");return}db.addBase(u,k).then(function(){renderSet();alert("أضيفت القاعدة")}).catch(function(e){alert(e.message)})};
+
+// ───── التبويبات ─────
+var chatMounted=false;
+document.querySelectorAll("nav button").forEach(function(b){b.onclick=function(){
+  document.querySelectorAll("nav button").forEach(function(x){x.classList.toggle("on",x===b)});
+  document.querySelectorAll("section").forEach(function(s){s.classList.toggle("on",s.id==="t-"+b.dataset.t)});
+  if(b.dataset.t==="chat"&&!chatMounted){chatMounted=true;E.chat($("chatBox"),{mode:"compta",key:"compta",title:"🧾 المستشار المحاسبي والجبائي",intro:"اسأل عن الرسم، الطابع، G50، الأجور، الاشتراكات، القيود…",examples:["كم الرسم على فاتورة أشغال تطهير مبلغها 2.000.000,00 دج خارج الرسم؟","متى أصرّح بـ G50 وما غرامة التأخير؟","كيف أسجل محاسبيا شراء شاحنة بالتقسيط؟"]})}
+  renderAll();
+}});
+function renderAll(){renderInv();renderJr();renderBal();renderTva();renderSet()}
+var now=new Date(),ym=now.toISOString().slice(0,7);$("tMonth").value=ym;$("jFrom").value=$("bFrom").value=now.getFullYear()+"-01-01";
+$("tMode").onchange=$("tMonth").oninput=renderTva;$("jFrom").onchange=$("jTo").onchange=renderJr;$("bFrom").onchange=$("bTo").onchange=renderBal;
+boot();
+</script>
+</body>
+</html>
