@@ -48,6 +48,8 @@
   drvLabel(); setInterval(drvLabel, 60000);
 
   // ───── الترويسة والقالب الموحد لمراسلات EGTPH ─────
+  function useStamp(o) { if (o && o.stamp != null) return !!o.stamp; try { return localStorage.getItem("qanun.stamp") === "1"; } catch (e) { return false; } }
+  (function () { var b = document.createElement("button"); b.className = $("drvBtn").className; function lb() { b.textContent = useStamp() ? "✓ الختم" : "بدون ختم"; } lb(); b.title = "إضافة الختم والإمضاء للمراسلات"; b.onclick = function () { try { localStorage.setItem("qanun.stamp", useStamp() ? "0" : "1"); } catch (e) {} lb(); }; $("drvBtn").parentNode.insertBefore(b, $("drvBtn")); })();
   function letterHTML(o) {
     var paras = String(o.body || "").split(/\n+/).map(function (t) { return t.trim(); }).filter(Boolean);
     var sir = o.sir || "سيدي،";
@@ -56,7 +58,7 @@
       '<div class="egl-rep">الجمهورية الجزائرية الديمقراطية الشعبية</div>' +
       '<table class="egl-hd"><tr>' +
       '<td class="r"><b>مؤسسة الأشغال العمومية الكبرى و الري<br>(عبدي يوسف إسلام)</b><br>حي السعادة رقم 9 وادي سلي – الشلف<br>العنوان التجاري: ضواحي الزمالة القديمة، حاليا حي الشرفة القديمة رقم B1 – الشلف<br>البريد الإلكتروني: Abdiyetph@gmail.com</td>' +
-      '<td class="c"><img src="' + new URL("../icons/icon-192.png", location.href).href + '" alt="EGTPH"></td>' +
+      '<td class="c"><img src="' + new URL("../icons/logo-egtph.png", location.href).href + '" alt="EGTPH"></td>' +
       '<td class="l" dir="ltr"><b>Entreprise des Grands Travaux Publics et Hydrauliques<br>ABDI YOUSSOUF ISLAM</b><br>Cité Saada N°9 - Oued Sly - Chlef<br>Siège : Ancien Zmala, act. Ancien Chorfa N°B1 - Chlef<br>Email : Abdiyetph@gmail.com</td>' +
       '</tr></table><div class="egl-line"></div>' +
       '<table class="egl-nd"><tr><td>الرقم: ' + esc(o.num || "…/2026") + '</td><td class="l">الشلف في: ' + esc(ymd(o.date)) + "</td></tr></table>" +
@@ -64,11 +66,11 @@
       (o.title ? '<div class="egl-title">' + esc(o.title) + "</div>" : "") +
       '<div class="egl-box">' + (o.subject ? "<div><b>الموضوع:</b> " + esc(o.subject) + "</div>" : "") + (o.ref ? "<div><b>المرجع:</b> " + esc(o.ref) + "</div>" : "") + (o.proj ? "<div><b>المشروع:</b> " + esc(o.proj) + "</div>" : "") + "</div>" +
       '<div class="egl-body"><p>' + esc(sir) + "</p>" + paras.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("") + "<p>" + esc(closing) + "</p></div>" +
-      '<div class="egl-sign"><b>عبدي يوسف إسلام</b><br><img src="' + new URL("../facture/cachet.png", location.href).href + '" alt=""></div></div>';
+      '<div class="egl-sign"><b>عبدي يوسف إسلام</b><br>' + (useStamp(o) ? '<img src="' + new URL("../facture/cachet.png", location.href).href + '" alt="">' : '<div style="height:30mm"></div>') + '</div></div>';
   }
   var LCSS = '@page{size:A4;margin:14mm 16mm}body{margin:0;font-family:"Amiri","Traditional Arabic","Times New Roman",serif;color:#000;background:#fff}' +
     '.egl{width:178mm;margin:auto;font-size:14.5px;line-height:1.75}.egl-rep{text-align:center;font-weight:700;font-size:16px;margin-bottom:6px}' +
-    '.egl-hd{width:100%;border-collapse:collapse}.egl-hd td{vertical-align:top;font-size:11.5px;line-height:1.5;border:0;padding:0}.egl-hd .r{width:40%;text-align:right}.egl-hd .l{width:40%;text-align:left;font-family:"Times New Roman",serif}.egl-hd .c{width:20%;text-align:center}.egl-hd img{width:70px;filter:grayscale(1)}' +
+    '.egl-hd{width:100%;border-collapse:collapse}.egl-hd td{vertical-align:top;font-size:11.5px;line-height:1.5;border:0;padding:0}.egl-hd .r{width:40%;text-align:right}.egl-hd .l{width:40%;text-align:left;font-family:"Times New Roman",serif}.egl-hd .c{width:20%;text-align:center}.egl-hd img{width:34mm}' +
     '.egl-line{border-top:3px solid #000;margin:6px 0 10px}.egl-nd{width:100%}.egl-nd td{border:0;padding:0;font-weight:700}.egl-nd .l{text-align:left}' +
     '.egl-to{text-align:center;font-weight:700;font-size:16px;margin:14px 0 8px}.egl-title{text-align:center;font-weight:700;font-size:19px;text-decoration:underline;margin:6px 0 10px}' +
     '.egl-box{border:1.5px solid #000;padding:6px 10px;margin:8px 0 12px}.egl-body p{text-align:justify;margin:0 0 8px}' +
