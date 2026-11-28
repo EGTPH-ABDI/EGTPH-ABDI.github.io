@@ -288,6 +288,7 @@
       busy = true; save(); render();
       var last = c.msgs[c.msgs.length - 1];
       var body = { mode: opts.mode, messages: c.msgs.filter(function (m) { return !m.error; }).map(function (m) { return { role: m.role, content: m.content }; }) };
+      if (opts.context) { try { var ctx = opts.context(); if (ctx) { var lm = body.messages[body.messages.length - 1]; lm.content = "【معطيات برنامج EGTPH الحالية — استعملها للإجابة عن أسئلتي حول بياناتي، ولا تقل إنك لا تصل إليها】\n" + ctx + "\n【نهاية المعطيات】\n\nسؤالي: " + lm.content; } } catch (e) {} }
       if (last && last.image) body.image = last.image;
       api("/chat", body).then(function (d) {
         c.msgs.forEach(function (x) { delete x.image; });
