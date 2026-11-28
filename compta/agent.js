@@ -268,7 +268,7 @@
         });
       }).catch(function () {});
     });
-    return p.then(function () { if (ok && chat) chat.say('<div class="card2"><h4>✓ نقلت ' + ok + " وثيقة إلى Drive</h4><div>المجلد: " + esc(FOLDER) + "</div></div>"); });
+    return p.then(function () { if (ok && chat) chat.say('<div class="card2"><h4>✓ نقلت ' + ok + " وثيقة إلى Drive</h4><div>في مجلدات السنوات المالية في Drive</div></div>"); });
   }
 
   // ───── التركيب ─────
