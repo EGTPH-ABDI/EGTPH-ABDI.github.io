@@ -26,10 +26,23 @@
     try{if(localStorage.getItem("egtph_ai")==="0")return false;}catch(e){}
     return true;
   }
+  // مقارنة قراءتين: الأرقام + تشابه النص
+  const nrm3=t=>String(t||"").replace(/[\s|:;.,'"«»()\[\]-]+/g,"").toLowerCase(),dig3=t=>String(t||"").replace(/\D+/g,"");
+  function sim3(a,b){a=nrm3(a);b=nrm3(b);if(!a||!b)return 0;if(a===b)return 1;const bg=s=>{const m=new Map();for(let i=0;i<s.length-1;i++){const k=s.slice(i,i+2);m.set(k,(m.get(k)||0)+1);}return m;};
+    const A=bg(a),B=bg(b);let n=0;for(const[k,v]of A)n+=Math.min(v,B.get(k)||0);return 2*n/Math.max(1,a.length+b.length-2);}
   async function aiRead(src,opts){
     const A=await aiLib();if(!A||!A.ready())return null;
     if(opts.logger)try{opts.logger({status:"recognizing text",progress:0.15});}catch(e){}
     const r=await A.ocr(src,{hint:opts.hint,private:true}); // الحماية في كل البرامج: Cloudflare وحده
+    if(r&&r.needThird){ // القراءتان مختلفتان: القارئ الثالث = المحرك المحلي (الصورة لا تخرج من الهاتف)
+      try{
+        const loc=await recognize(src,opts.lang||"ara+fra",Object.assign({},opts,{ai:false,logger:null}));
+        const lt=(loc&&loc.data&&loc.data.text)||"",cands=[r.text,r.alt].filter(Boolean);
+        const sc=cands.map(c=>sim3(c,lt)+(dig3(c)===dig3(lt)?1:0)),bi=sc.indexOf(Math.max(...sc));
+        r.text=cands[bi];r.warn=!(dig3(cands[bi])===dig3(lt)&&sim3(cands[bi],lt)>=0.9);
+        r.check=r.warn?"القراءات الثلاث مختلفة — راجع الأرقام يدويا":"اختلاف حسمه القارئ الثالث (المحلي)";
+      }catch(e){r.check="لم يتم التحقق — راجع الأرقام يدويا";r.warn=true;}
+    }
     const text=String(r&&r.text||"").trim();
     if(text.replace(/\s/g,"").length<8)return null;
     const cf=r.warn?70:95; // قراءة غير مؤكدة (لم تتفق القراءات): ثقة أقل
@@ -140,7 +153,7 @@
   }
   async function recognize(src,lang,opts){
     opts=opts||{};lang=lang||"fra";
-    if(aiAllowed(opts)){try{const a=await aiRead(src,opts);if(a)return a;}catch(e){console.warn("[ocr] IA indisponible, lecture locale",e&&e.message);}}
+    if(aiAllowed(opts)){try{const a=await aiRead(src,Object.assign({lang},opts));if(a)return a;}catch(e){console.warn("[ocr] IA indisponible, lecture locale",e&&e.message);}}
     const base=await toCanvas(src),s=normScale(base),rot=opts.rotation||0;
     const norm=scaled(base,s,rot),w=await worker(lang);
     try{await w.setParameters({tessedit_pageseg_mode:String(opts.psm||3)});}catch(e){}
