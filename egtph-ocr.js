@@ -32,9 +32,10 @@
     const r=await A.ocr(src,{hint:opts.hint,private:true}); // الحماية في كل البرامج: Cloudflare وحده
     const text=String(r&&r.text||"").trim();
     if(text.replace(/\s/g,"").length<8)return null;
-    const lines=text.split("\n").filter(t=>t.trim()).map((t,i)=>({text:t,confidence:95,bbox:{x0:0,y0:i*40,x1:2000,y1:i*40+32},words:[]}));
+    const cf=r.warn?70:95; // قراءة غير مؤكدة (لم تتفق القراءات): ثقة أقل
+    const lines=text.split("\n").filter(t=>t.trim()).map((t,i)=>({text:t,confidence:cf,bbox:{x0:0,y0:i*40,x1:2000,y1:i*40+32},words:[]}));
     if(opts.logger)try{opts.logger({status:"recognizing text",progress:1});}catch(e){}
-    return {variant:"ai",data:{text,confidence:95,lines,words:[],blocks:[{text,confidence:95,bbox:{x0:0,y0:0,x1:2000,y1:lines.length*40},paragraphs:[{text,lines}]}],rotation:0,variant:"ai",provider:r.provider}};
+    return {variant:"ai",data:{text,confidence:cf,check:r.check||"",warn:!!r.warn,lines,words:[],blocks:[{text,confidence:95,bbox:{x0:0,y0:0,x1:2000,y1:lines.length*40},paragraphs:[{text,lines}]}],rotation:0,variant:"ai",provider:r.provider}};
   }
   const TESS_URLS=["https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js","https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.0.4/tesseract.min.js","https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js"];
   const load=src=>new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("load "+src));document.head.appendChild(s);});
