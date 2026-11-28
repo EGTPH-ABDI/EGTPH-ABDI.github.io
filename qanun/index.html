@@ -145,14 +145,14 @@ $("file").onchange=function(){
     return p.then(function(){
       x.text=texts.join("\n\n— صفحة —\n\n");$("l_text").textContent=x.text;$("vMsg").textContent="⏳ أستخرج الجهة والموضوع والأجل…";
       var today=new Date().toISOString().slice(0,10);
-      return E.api("/ai",{json:true,max:800,temperature:0,raw:true,prompt:'اليوم '+today+'. من نص هذه الرسالة الإدارية استخرج JSON فقط: {"from":"الجهة المرسلة","num":"رقم الرسالة","date":"YYYY-MM-DD","subject":"الموضوع","kind":"أحد: إعذار، طلب وثائق أو توضيحات، استدعاء، أمر بالخدمة، فسخ أو إنذار بالفسخ، غرامات أو عقوبات، رفض أو إلغاء، إشعار، أخرى","proj":"المشروع أو الصفقة","deadline_days":عدد أيام المهلة المذكورة أو null,"deadline":"YYYY-MM-DD آخر أجل محسوب من تاريخ الرسالة إن أمكن، وإلا فارغ"}\n\nالنص:\n'+x.text.slice(0,12000)});
+      return E.aiVerified({json:true,max:800,temperature:0,raw:true,prompt:'اليوم '+today+'. من نص هذه الرسالة الإدارية استخرج JSON فقط: {"from":"الجهة المرسلة","num":"رقم الرسالة","date":"YYYY-MM-DD","subject":"الموضوع","kind":"أحد: إعذار، طلب وثائق أو توضيحات، استدعاء، أمر بالخدمة، فسخ أو إنذار بالفسخ، غرامات أو عقوبات، رفض أو إلغاء، إشعار، أخرى","proj":"المشروع أو الصفقة","deadline_days":عدد أيام المهلة المذكورة أو null,"deadline":"YYYY-MM-DD آخر أجل محسوب من تاريخ الرسالة إن أمكن، وإلا فارغ"}\n\nالنص:\n'+x.text.slice(0,12000)},{keys:["num","date","deadline","deadline_days"],onStep:function(n){$("vMsg").textContent="⏳ أستخرج البيانات — القراءة "+n+"…"}});
     }).then(function(d){
       var j=d.data||{};["from","num","subject","proj"].forEach(function(k){if(j[k])x[k]=j[k]});
       if(/^\d{4}-\d\d-\d\d$/.test(j.date||""))x.date=j.date;if(/^\d{4}-\d\d-\d\d$/.test(j.deadline||""))x.deadline=j.deadline;
       if(j.kind)x.kind=j.kind;
       if(!x.deadline&&j.deadline_days&&x.date){var dd=new Date(x.date);dd.setDate(dd.getDate()+(+j.deadline_days));x.deadline=dd.toISOString().slice(0,10)}
       openL(x,pages);x._pages=pages;
-      $("vMsg").textContent="✓ قُرئت الرسالة — راجع البيانات، خاصة آخر أجل للرد، ثم احفظ أو اطلب التحليل القانوني.";
+      $("vMsg").textContent=d.note+" ("+d.providers.join(" + ")+") — راجع البيانات، خاصة آخر أجل للرد، ثم احفظ أو اطلب التحليل القانوني.";
     });
   }).catch(function(e){$("vMsg").textContent="⚠️ تعذرت القراءة الآلية: "+e.message+" — أدخل البيانات يدويا."}).then(function(){status(Object.keys(L).length+" رسالة")});
 };

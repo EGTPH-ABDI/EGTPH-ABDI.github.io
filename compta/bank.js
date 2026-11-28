@@ -293,25 +293,31 @@
       IMP.pages.forEach(function (pg, i) {
         q = q.then(function () {
           $("bkDMsg").textContent = "⏳ أقرأ الصفحة " + (i + 1) + " من " + IMP.pages.length + "…";
-          return EGM.api("/ai", { json: true, max: 8000, temperature: 0, raw: true, image: { mime: "image/jpeg", data: pg.data.split(",")[1] },
+          return EGM.aiVerified({ json: true, max: 8000, temperature: 0, raw: true, image: { mime: "image/jpeg", data: pg.data.split(",")[1] },
             system: "أنت محاسب جزائري دقيق. تنسخ أسطر الكشف البنكي كما هي دون تخمين أو تجميع.",
-            prompt: 'هذه صفحة من كشف بنكي جزائري (relevé). أعد JSON فقط: {"bank":"","period_from":"YYYY-MM-DD","period_to":"YYYY-MM-DD","solde_initial":null,"solde_final":null,"lines":[{"date":"YYYY-MM-DD","ref":"رقم الشيك أو المرجع","lib":"البيان كما هو","debit":0,"credit":0}]} — debit = خروج من الحساب، credit = دخول. المبالغ أرقام عشرية بنقطة دون فواصل آلاف. لا تحذف أي سطر ولا تضف سطر «رصيد» أو «مجموع» كعملية. إذا لم يظهر الرصيد اتركه null.' })
+            prompt: 'هذه صفحة من كشف بنكي جزائري (relevé). أعد JSON فقط: {"bank":"","period_from":"YYYY-MM-DD","period_to":"YYYY-MM-DD","solde_initial":null,"solde_final":null,"lines":[{"date":"YYYY-MM-DD","ref":"رقم الشيك أو المرجع","lib":"البيان كما هو","debit":0,"credit":0}]} — debit = خروج من الحساب، credit = دخول. المبالغ أرقام عشرية بنقطة دون فواصل آلاف. لا تحذف أي سطر ولا تضف سطر «رصيد» أو «مجموع» كعملية. إذا لم يظهر الرصيد اتركه null.' }, { sig: pageSig, onStep: function (n, who) { $("bkDMsg").textContent = "⏳ الصفحة " + (i + 1) + " من " + IMP.pages.length + " — القراءة " + n + "…"; } })
             .then(function (d) {
+              IMP.notes = (IMP.notes || []).concat(["ص" + (i + 1) + ": " + d.note]); if (!d.agree) IMP.doubt = true;
               var j = d.data || {};
               (j.lines || []).forEach(function (l) { if (!/^\d{4}-\d\d-\d\d$/.test(l.date || "")) return; var o = { date: l.date, ref: String(l.ref || "").trim(), lib: String(l.lib || "").trim(), debit: toC(l.debit), credit: toC(l.credit), n: ++n }; if (o.debit || o.credit) IMP.lines.push(o); });
               if (j.period_from && !$("bkDFrom").value) $("bkDFrom").value = j.period_from;
               if (j.period_to) $("bkDTo").value = j.period_to;
               if (j.solde_final != null) $("bkDSolde").value = c2(toC(j.solde_final));
               if (j.solde_initial != null && i === 0) IMP.solde_initial = toC(j.solde_initial);
-              IMP.provider = d.provider;
+              IMP.provider = d.providers.join(" + ");
             }).catch(function (e) { IMP.err = (IMP.err || "") + " ص" + (i + 1) + ": " + e.message; });
         });
       });
       return q;
     }).then(function () {
-      prepLines(); $("bkDMsg").textContent = "✓ قُرئت " + IMP.lines.length + " عملية" + (IMP.provider ? " (" + IMP.provider + ")" : "") + (IMP.err ? " — ⚠️" + IMP.err : "") + ". راجع كل سطر، خاصة المبالغ، ثم احفظ.";
+      prepLines(); $("bkDMsg").innerHTML = (IMP.doubt ? "<b>⚠️ في بعض الصفحات اختلاف بين القراءات — راجع المبالغ مع الصورة.</b><br>" : "✓ ") + "قُرئت " + IMP.lines.length + " عملية. " + EGM.esc((IMP.notes || []).join(" · ")) + (IMP.err ? " — ⚠️" + EGM.esc(IMP.err) : "");
     }).catch(function (e) { $("bkDMsg").textContent = "⚠️ " + e.message; });
   };
+  // بصمة صفحة الكشف: الأسطر (التاريخ والمبلغ) + الرصيد النهائي، بغض النظر عن كتابة البيان
+  function pageSig(j) {
+    var L = (j.lines || []).map(function (l) { return (l.date || "") + "|" + toC(l.debit) + "|" + toC(l.credit); }).sort();
+    return L.join(";") + "#" + (j.solde_final == null ? "" : toC(j.solde_final));
+  }
   function prepLines() {
     var acc = $("bkDAcc").value, compte = B.comptes[acc];
     var pend = arr("cheques").filter(function (c) { return c.statut === "pending"; });
@@ -394,8 +400,8 @@
     EGM.filePages(f, 1).then(function (pages) {
       openCh(null, { kind: "cheque", statut: "pending", remis: today(), compte: (arr("comptes").find(function (c) { return c.bank === "AGB" && c.type === "com"; }) || {}).id }, pages);
       $("chDMsg").textContent = "⏳ أقرأ الشيك…";
-      return EGM.api("/ai", { json: true, max: 600, temperature: 0, raw: true, image: { mime: "image/jpeg", data: pages[0].data.split(",")[1] }, prompt: 'هذه صورة شيك بنكي جزائري. أعد JSON فقط: {"num":"رقم الشيك","montant":0,"date":"YYYY-MM-DD أو فارغ إذا لم يكتب","benef":"المستفيد المكتوب أو فارغ","bank":""} المبلغ عدد عشري بنقطة. لا تخمّن: الحقل غير المكتوب يبقى فارغا.' })
-        .then(function (d) { var j = d.data || {}; if (j.num) $("h_num").value = j.num; if (j.montant) $("h_montant").value = c2(toC(j.montant)); if (/^\d{4}-\d\d-\d\d$/.test(j.date || "")) $("h_date").value = j.date; if (j.benef) $("h_benef").value = j.benef; $("chDMsg").textContent = "✓ قرأه " + d.provider + " — راجع الحقول."; });
+      return EGM.aiVerified({ json: true, max: 600, temperature: 0, raw: true, image: { mime: "image/jpeg", data: pages[0].data.split(",")[1] }, prompt: 'هذه صورة شيك بنكي جزائري. أعد JSON فقط: {"num":"رقم الشيك","montant":0,"date":"YYYY-MM-DD أو فارغ إذا لم يكتب","benef":"المستفيد المكتوب أو فارغ","bank":""} المبلغ عدد عشري بنقطة. لا تخمّن: الحقل غير المكتوب يبقى فارغا.' }, { keys: ["num", "montant", "date"], onStep: function (n) { $("chDMsg").textContent = "⏳ القراءة " + n + "…"; } })
+        .then(function (d) { var j = d.data || {}; if (j.num) $("h_num").value = j.num; if (j.montant) $("h_montant").value = c2(toC(j.montant)); if (/^\d{4}-\d\d-\d\d$/.test(j.date || "")) $("h_date").value = j.date; if (j.benef) $("h_benef").value = j.benef; $("chDMsg").textContent = d.note + " — " + d.providers.join(" + ") + ". راجع الحقول."; });
     }).catch(function (e) { $("chDMsg").textContent = "⚠️ تعذرت القراءة: " + e.message; });
   };
   $("hClose").onclick = function () { $("chDlg").style.display = "none"; };

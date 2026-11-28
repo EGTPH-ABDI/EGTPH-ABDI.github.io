@@ -49,6 +49,58 @@
     }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ("خطأ " + r.status)); return d; }); });
   }
 
+  // ───────── قراءة مزدوجة مع تحقق، وثالثة عند الاختلاف ─────────
+  // body: طلب /ai (json:true). opts.keys: الحقول التي تُقارن (أرقام، تواريخ، مبالغ)،
+  // أو opts.sig(data): بصمة نصية للقراءة كلها (مثل أسطر الكشف). يرجع {data, providers, agree, conflicts, note}.
+  var READERS = ["gemini", "openrouter", "cfai"];
+  function normV(v) {
+    if (v == null) return "";
+    if (typeof v === "number") return String(Math.round(v * 100));
+    var s = String(v).trim();
+    if (/^-?[\d\s.,]+$/.test(s) && /\d/.test(s)) return String(Math.round(num(s) * 100));
+    return s.replace(/[\s\-\/.]/g, "").toLowerCase();
+  }
+  function aiVerified(body, opts) {
+    opts = opts || {};
+    var reads = [], tried = 0;
+    function sigOf(d) { return opts.sig ? opts.sig(d || {}) : (opts.keys || []).map(function (k) { return normV((d || {})[k]); }).join("|"); }
+    function next() {
+      if (tried >= READERS.length) return Promise.resolve(null);
+      var who = READERS[tried++];
+      if (opts.onStep) opts.onStep(reads.length + 1, who);
+      return api("/ai", Object.assign({}, body, { only: who })).then(function (d) {
+        if (!d || !d.data) throw new Error("قراءة فارغة");
+        reads.push({ data: d.data, provider: d.provider || who }); return true;
+      }).catch(function () { return next(); });
+    }
+    return next().then(function () { return next(); }).then(function () {
+      if (!reads.length) throw new Error("تعذرت القراءة بكل الخدمات");
+      if (reads.length === 1) return { data: reads[0].data, providers: [reads[0].provider], agree: false, conflicts: opts.keys || [], note: "⚠️ قراءة واحدة فقط (الخدمة الثانية غير متاحة) — راجع كل الحقول" };
+      if (sigOf(reads[0].data) === sigOf(reads[1].data)) return { data: reads[0].data, providers: [reads[0].provider, reads[1].provider], agree: true, conflicts: [], note: "✓ قراءتان متطابقتان" };
+      // اختلاف: قراءة ثالثة
+      return next().then(function () {
+        var P = reads.map(function (r) { return r.provider; });
+        if (reads.length < 3) return { data: reads[0].data, providers: P, agree: false, conflicts: diffKeys(reads[0].data, reads[1].data), note: "⚠️ القراءتان مختلفتان والثالثة غير متاحة — راجع الحقول المعلَّمة" };
+        if (opts.sig) { // أغلبية على القراءة كاملة
+          var s = reads.map(function (r) { return sigOf(r.data); });
+          var w = s[0] === s[2] ? 0 : s[1] === s[2] ? 1 : -1;
+          if (w >= 0) return { data: reads[w].data, providers: P, agree: true, conflicts: [], note: "✓ اختلفت قراءتان، وحسمت الثالثة (" + reads[2].provider + ")" };
+          return { data: reads[0].data, providers: P, agree: false, conflicts: ["*"], note: "⚠️ القراءات الثلاث مختلفة — راجع الأسطر يدويا مع الصورة" };
+        }
+        // أغلبية حقلا بحقل
+        var out = Object.assign({}, reads[0].data), bad = [];
+        (opts.keys || []).forEach(function (k) {
+          var v = reads.map(function (r) { return normV(r.data[k]); });
+          if (v[0] === v[1] || v[0] === v[2]) out[k] = reads[0].data[k];
+          else if (v[1] === v[2]) out[k] = reads[1].data[k];
+          else bad.push(k);
+        });
+        return { data: out, providers: P, agree: !bad.length, conflicts: bad, note: bad.length ? "⚠️ لم تتفق القراءات الثلاث على: " + bad.join("، ") : "✓ حُسم الاختلاف بالقراءة الثالثة (" + reads[2].provider + ")" };
+      });
+    });
+    function diffKeys(a, b) { return (opts.keys || []).filter(function (k) { return normV(a[k]) !== normV(b[k]); }); }
+  }
+
   // ───────── قاعدة البيانات (متعددة القواعد) ─────────
   // root: فرع البرنامج، مثل "/egtph/compta". الفهرس والإعدادات في القاعدة الرئيسية.
   function DB(root) {
@@ -275,5 +327,5 @@
     '.egm-row{display:flex;gap:6px;align-items:flex-end;padding-top:6px}.egm-row textarea{flex:1;resize:none;border:2px solid #111;border-radius:12px;padding:8px 10px;font:inherit;font-size:16px;min-height:44px;max-height:150px}.egm-i{width:44px;height:44px;border:2px solid #111;border-radius:12px;background:#fff;font-size:18px;flex:none}.egm-send{background:#111;color:#fff}';
   var st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
 
-  g.EGM = { API: API, init: init, tok: tok, api: api, DB: DB, viewer: viewer, esc: esc, uid: uid, money: money, num: num, md: md, chat: chat, filePages: filePages, thumbOf: thumbOf, saveFile: saveFile, loadFile: loadFile };
+  g.EGM = { API: API, init: init, tok: tok, api: api, DB: DB, viewer: viewer, esc: esc, uid: uid, money: money, num: num, md: md, chat: chat, aiVerified: aiVerified, filePages: filePages, thumbOf: thumbOf, saveFile: saveFile, loadFile: loadFile };
 })(window);

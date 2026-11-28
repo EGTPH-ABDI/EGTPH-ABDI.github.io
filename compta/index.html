@@ -249,17 +249,17 @@ $("file").onchange=function(){
   status("تجهيز الملف…");
   E.filePages(f,6).then(function(pages){
     openInv(null,pages);$("dMsg").textContent="⏳ أقرأ الفاتورة بالذكاء الاصطناعي…";
-    return E.api("/ai",{json:true,max:1500,temperature:0,image:{mime:"image/jpeg",data:pages[0].data.split(",")[1]},
+    return E.aiVerified({json:true,max:1500,temperature:0,image:{mime:"image/jpeg",data:pages[0].data.split(",")[1]},
       system:"أنت محاسب جزائري. تستخرج بيانات الفاتورة بدقة كما هي مكتوبة، دون تخمين. المؤسسة صاحبة البرنامج: EGTPH ABDI YOUSSOUF ISLAM.",
       prompt:'استخرج من صورة الفاتورة هذا JSON فقط: {"type":"vente إذا كانت الفاتورة صادرة من EGTPH ABDI YOUSSOUF ISLAM، وإلا achat","num":"","date":"YYYY-MM-DD","party":"اسم الطرف الآخر (الزبون إذا كانت vente، المورد إذا كانت achat)","nif":"NIF الطرف الآخر إن وجد","obj":"موضوع مختصر","proj":"الصفقة أو المشروع إن ذُكر","ht":0,"rate":19,"tva":0,"timbre":0,"ttc":0,"cash":false,"category":"أحد: travaux, services, materiaux, carburant, location, entretien, soustraitance, transport, telecom, banque, assurance, materiel, autre"} المبالغ أرقام عشرية (نقطة للكسور) دون فواصل آلاف. إذا لم يظهر حقل اتركه فارغا أو 0.'
-    }).then(function(d){
+    },{keys:["type","num","date","ht","rate","tva","timbre","ttc"],onStep:function(n){$("dMsg").textContent="⏳ القراءة "+n+"…"}}).then(function(d){
       var x=d.data||{};
       var catAcc={materiaux:"601",carburant:"607",location:"613",entretien:"615",soustraitance:"611",transport:"624",telecom:"626",banque:"627",assurance:"616",materiel:"215",services:"604",autre:"602"};
       var cur={type:x.type==="vente"?"vente":"achat",num:x.num||"",date:/^\d{4}-\d\d-\d\d$/.test(x.date||"")?x.date:"",party:x.party||"",nif:x.nif||"",obj:x.obj||"",proj:x.proj||"",
         ht:E.num(x.ht),rate:[19,9,0].indexOf(+x.rate)>=0?+x.rate:19,tva:E.num(x.tva),timbre:E.num(x.timbre),ttc:E.num(x.ttc),paid:x.cash?1:0,mode:x.cash?"53":"512"};
       cur.acc=cur.type==="vente"?(x.category==="services"?"706":"704"):(catAcc[x.category]||"602");
       if(!cur.ttc&&cur.ht)cur.ttc=cur.ht+cur.tva+cur.timbre;
-      openInv(cur,pages);$("dMsg").textContent="✓ قرأها "+d.provider+" — راجع كل الحقول قبل الحفظ.";
+      openInv(cur,pages);var FM={num:"رقم الفاتورة",date:"التاريخ",ht:"خارج الرسم",tva:"الرسم",timbre:"الطابع",ttc:"المجموع",rate:"النسبة",type:"النوع"};$("dMsg").innerHTML=E.esc(d.note.replace(/: .*/,""))+(d.conflicts.length&&d.conflicts[0]!=="*"?": <b>"+d.conflicts.map(function(k){return FM[k]||k}).join("، ")+"</b>":"")+" — "+E.esc(d.providers.join(" + "))+". راجع الحقول قبل الحفظ.";
     });
   }).catch(function(e){$("dMsg").textContent="⚠️ تعذرت القراءة الآلية ("+e.message+") — أدخل البيانات يدويا."}).then(function(){status(Object.keys(INV).length+" فاتورة")});
 };
