@@ -3019,16 +3019,29 @@ function ocrScore(txt){ const it=parseDevisText(txt); return {n:it.filter(i=>i.o
 /* toutes les techniques : image d'origine, image nettoyée (lignes effacées), niveaux de gris ;
    rotation automatique si rien n'est lisible ; la langue est détectée au premier passage */
 async function ocrImage(src, label){
-  const T = await getTess();
+  let T = null; // Tesseract chargé seulement si la lecture IA ne suffit pas
   const rotSel = parseInt((document.getElementById("plRot")||{}).value||"0",10)||0;
   const pick = (document.getElementById("plLang")||{}).value||"auto";
   const texts = [];
   const run = async (rot, mode, langs, tag)=>{
     // passe 1 : image nettoyée par le moteur partagé (fond blanc, ombres retirées, 300 dpi)
     const cv = (mode==="raw" && !rot) ? (window.EGTPHOcr ? await EGTPHOcr.prepare(src,"clean") : src) : await prepCanvas(src, rot, mode==="raw"?"scale":mode);
+    T = T || await getTess();
     const t = await ocrCanvas(T, cv, langs, label+" "+tag);
     texts.push(t); return t;
   };
+  // lecture par intelligence artificielle (serveur « المستشار » : Gemini / GPT-4.1…) ; si elle suffit, pas de passes locales
+  if(window.EGTPHOcr && EGTPHOcr.aiLib && !rotSel){
+    try{
+      const A = await EGTPHOcr.aiLib();
+      if(A && A.ready()){
+        plStatus(px("plReading")+" "+(label||"")+" IA…", true);
+        const r = await A.ocr(src,{hint:"devis / bordereau des prix : désignation, unité, quantité, prix unitaire, montant"});
+        const t = String(r.text||"").replace(/[ \t]*\|[ \t]*/g,"   ").trim();
+        if(t){ texts.push(t); const sc=ocrScore(t); if(sc.n>=3 && sc.n>=sc.all*0.6) return texts; }
+      }
+    }catch(e){ console.warn("[devis] IA indisponible", e&&e.message); }
+  }
   // lecture par réseau de neurones (PaddleOCR PP-OCRv5) : chiffres et texte latin bien plus justes sur les photos
   if(window.EGTPHOcr && EGTPHOcr.paddle){
     try{

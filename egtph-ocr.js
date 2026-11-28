@@ -6,10 +6,35 @@
    - pour chaque ligne, la lecture la plus sûre (confiance) est gardée ;
    - photo couchée / à l'envers détectée et redressée ;
    - moteurs gardés en mémoire (pas de rechargement à chaque lecture).
-   API : EGTPHOcr.recognize(image|canvas|Blob|dataURL, lang, {logger, psm, fast}) → {data:{text,confidence,blocks,lines,rotation,variant}}
+   - en ligne avec la session du propriétaire : lecture IA d'abord (Gemini / GPT-4.1…, via egtph-ai.js), sinon moteurs locaux ;
+   API : EGTPHOcr.recognize(image|canvas|Blob|dataURL, lang, {logger, psm, fast, ai:false pour lecture locale seule, hint}) → {data:{text,confidence,blocks,lines,rotation,variant}}
          EGTPHOcr.prepare(src,"clean"|"bin") → canvas ; EGTPHOcr.pdfPageCanvas(pdfPage) → canvas 300 dpi */
 (function(){
   if(window.EGTPHOcr)return;
+  /* ---------- lecture par intelligence artificielle (serveur « المستشار ») : essayée d'abord, Tesseract/Paddle en secours ---------- */
+  const AI_SRC=(()=>{try{return new URL("egtph-ai.js",document.currentScript.src).href;}catch(e){return "../egtph-ai.js";}})();
+  let aiP=null;
+  function aiLib(){
+    if(window.EGTPHAI)return Promise.resolve(window.EGTPHAI);
+    if(!aiP)aiP=new Promise(res=>{const s=document.createElement("script");s.src=AI_SRC;s.onload=()=>res(window.EGTPHAI||null);s.onerror=()=>{aiP=null;res(null);};document.head.appendChild(s);});
+    return aiP;
+  }
+  // egtph-rh (données personnelles des ouvriers, loi 18-07) : pas d'IA externe sauf accord (localStorage.egtph_ai_rh="1")
+  function aiAllowed(opts){
+    if(opts.ai===false||opts.psm||opts.rotation)return false;
+    try{if(localStorage.getItem("egtph_ai")==="0")return false;if(/\/egtph-rh\//.test(location.pathname)&&localStorage.getItem("egtph_ai_rh")!=="1")return false;}catch(e){}
+    return true;
+  }
+  async function aiRead(src,opts){
+    const A=await aiLib();if(!A||!A.ready())return null;
+    if(opts.logger)try{opts.logger({status:"recognizing text",progress:0.15});}catch(e){}
+    const r=await A.ocr(src,{hint:opts.hint});
+    const text=String(r&&r.text||"").trim();
+    if(text.replace(/\s/g,"").length<8)return null;
+    const lines=text.split("\n").filter(t=>t.trim()).map((t,i)=>({text:t,confidence:95,bbox:{x0:0,y0:i*40,x1:2000,y1:i*40+32},words:[]}));
+    if(opts.logger)try{opts.logger({status:"recognizing text",progress:1});}catch(e){}
+    return {variant:"ai",data:{text,confidence:95,lines,words:[],blocks:[{text,confidence:95,bbox:{x0:0,y0:0,x1:2000,y1:lines.length*40},paragraphs:[{text,lines}]}],rotation:0,variant:"ai",provider:r.provider}};
+  }
   const TESS_URLS=["https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js","https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.0.4/tesseract.min.js","https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js"];
   const load=src=>new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("load "+src));document.head.appendChild(s);});
   async function lib(){
@@ -113,6 +138,7 @@
   }
   async function recognize(src,lang,opts){
     opts=opts||{};lang=lang||"fra";
+    if(aiAllowed(opts)){try{const a=await aiRead(src,opts);if(a)return a;}catch(e){console.warn("[ocr] IA indisponible, lecture locale",e&&e.message);}}
     const base=await toCanvas(src),s=normScale(base),rot=opts.rotation||0;
     const norm=scaled(base,s,rot),w=await worker(lang);
     try{await w.setParameters({tessedit_pageseg_mode:String(opts.psm||3)});}catch(e){}
@@ -239,5 +265,5 @@
     const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);
     await page.render({canvasContext:x,viewport:vp}).promise;return c;
   }
-  window.EGTPHOcr={recognize,prepare,pdfPageCanvas,worker,lib,paddle,paddleLoad};
+  window.EGTPHOcr={recognize,aiLib,prepare,pdfPageCanvas,worker,lib,paddle,paddleLoad};
 })();
