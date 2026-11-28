@@ -58,11 +58,11 @@
   async function ocr(src,opts){
     opts=opts||{};
     const image=await toJpeg(src,opts.maxL);
-    return call("/ocr",{image,hint:opts.hint||"",prefer:opts.prefer,private:!!opts.private},opts.timeout||120000);
+    return call("/ocr",{image,hint:opts.hint||"",prefer:opts.prefer,private:opts.private!==false},opts.timeout||120000);
   }
   async function ask(prompt,opts){
     opts=opts||{};
-    const body={prompt:String(prompt||""),system:opts.system||"",json:!!opts.json,max:opts.max||4096,raw:!!opts.raw};
+    const body={private:opts.private!==false,prompt:String(prompt||""),system:opts.system||"",json:!!opts.json,max:opts.max||4096,raw:!!opts.raw};
     if(opts.image)body.image=await toJpeg(opts.image,opts.maxL);
     return call("/ai",body,opts.timeout||120000);
   }
