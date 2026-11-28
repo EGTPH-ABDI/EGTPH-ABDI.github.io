@@ -333,5 +333,35 @@ function vehicleGuess(text,vehs,kind){const T=String(text||"").toUpperCase(),dig
     const today=Date.now()/864e5;if(!o||!o.fin)sc+=.8;else if(day(o.fin)-today<45)sc+=.6;
     return {e,sc:Math.round(sc*10)/10,why:[...new Set(why)]};}).sort((a,b)=>b.sc-a.sc);}
 function vehiclePick(text,vehs,kind){const g=vehicleGuess(text,vehs,kind),a=g[0],b=g[1]||{sc:0};return {list:g.filter(x=>x.sc>=1&&x.sc>=a.sc-3).slice(0,4),best:a&&a.sc>=1?a:null,sure:!!(a&&a.sc>=5&&a.sc-b.sc>=2)};}
-window.EGTPHDoc={vehicleGuess,vehiclePick,approxIn,toGray,resize,blankInfo,quality,bestCopy,dHash,hamming,isDuplicate,sauvola,skewAngle,skewInfo,cardBox,duplexPlan,manualDuplexPasses,DOC_RULES,classify,learn,datesIn,whiten,edgeCut,newModel,train,predict,decide,extract,splitPages,addVersion,restoreVersion,sha256};
+/* ---------- تواريخ وثيقة المركبة (تأمين / مراقبة تقنية) بذكاء ----------
+   مصادر: التواريخ المكتوبة، «VISITE PERIODIQUE LE» (النهاية)، تاريخ المراقبة المدمج في رقم المحضر (ddmmyy بعد رمز الوكالة)،
+   تصحيح سنة مقروءة خطأ (2076 → 2026)، الاقتران (النهاية = البداية + سنة)، والوثيقة الحالية للمركبة إن عُرفت. */
+function docDates(text,kind,veh){const T=String(text||"").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)),Y=new Date().getFullYear();
+  const iso=(y,m,d)=>`${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`,ok=s=>{const [y,m,d]=s.split("-").map(Number);const t=new Date(s+"T00:00:00");return m>=1&&m<=12&&d>=1&&d<=31&&t.getDate()===d;};
+  const dn=s=>Math.round(Date.parse(s+"T00:00:00Z")/864e5),add=(s,y,dd)=>{const t=new Date(s+"T00:00:00Z");t.setUTCFullYear(t.getUTCFullYear()+y);t.setUTCDate(t.getUTCDate()+(dd||0));return t.toISOString().slice(0,10);};/* UTC: لا انزياح يوم في توقيت الجزائر */
+  const raw=[];for(const m of T.matchAll(/(\d{1,2})\s?[\/.\-]\s?(\d{1,2})\s?[\/.\-]\s?(\d{4})/g))raw.push({s:iso(m[3],m[2],m[1]),i:m.index});
+  for(const m of T.matchAll(/\b(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})\b/g))raw.push({s:iso(m[1],m[2],m[3]),i:m.index});
+  const plaus=y=>y>=Y-3&&y<=Y+3,cand=[];
+  raw.forEach(r=>{if(!ok(r.s))return;const y=+r.s.slice(0,4);if(plaus(y))cand.push({s:r.s,w:1,i:r.i});
+    else if(y>=2000&&y<2100)for(const z of [Y-1,Y,Y+1,Y+2]){const zs=String(z),ys=String(y);if([...zs].filter((c,k)=>c!==ys[k]).length===1)cand.push({s:zs+r.s.slice(4),w:.4,i:r.i,fix:1});}});
+  let finL="",debL="";const lab=T.match(/P[EÉ]R[I1l]?OD[I1l]?QUE\s*L[EÉ]?\s*:?\s*(\d{1,2})\s?[\/.\-]?\s?(\d{1,2})\s?[\/.\-]?\s?(\d{4})/i);
+  if(lab){let y=+lab[3];if(!plaus(y)){const c=[Y,Y+1,Y+2].find(z=>[...String(z)].filter((ch,k)=>ch!==String(y)[k]).length===1);y=c||y;}const s=iso(y,lab[2],lab[1]);if(ok(s)&&plaus(y))finL=s;}
+  const todayS=new Date().toISOString().slice(0,10);
+  if(kind==="ct"){const pv={};for(const m of T.replace(/[ \t]/g,"").matchAll(/\d{18,26}/g)){const r=m[0];/* رقم المحضر = رمز الوكالة (3-4، وقد يسقط الصفر) + ddmmyy + … + رقم التسجيل */
+      for(const o of [3,4,2,5]){const dd=+r.substr(o,2),mm=+r.substr(o+2,2),yy=+r.substr(o+4,2);const s=iso(2000+yy,mm,dd);if(ok(s)&&s<=todayS&&dn(todayS)-dn(s)<=800){pv[s]=(pv[s]||0)+1+(o===3||o===4?.5:0);break;}}}
+    const best=Object.entries(pv).sort((a,b)=>b[1]-a[1])[0];if(best)debL=best[0];}
+  const uniq=[...new Map(cand.map(c=>[c.s,c])).values()];const o=veh?(kind==="ct"?veh.ct:veh.assurance)||{}:{};let deb="",fin="",why="";
+  const span=kind==="ct"?[[365,366]]:[[364,365],[181,184],[89,92]];
+  const pairOK=(a,b)=>{const g=dn(b)-dn(a);return span.some(([x,y])=>g>=x&&g<=y);};
+  if(debL&&finL&&pairOK(debL,finL)){deb=debL;fin=finL;why="رقم المحضر + المراقبة اللاحقة";}
+  if(!deb&&finL){const d=uniq.find(c=>pairOK(c.s,finL))||(debL&&{s:debL});deb=d?d.s:add(finL,-1);fin=finL;why="المراقبة اللاحقة";}
+  if(!deb&&debL){deb=debL;fin=add(debL,1);why="تاريخ المراقبة في رقم المحضر";}
+  if(!deb){let best=null;uniq.forEach(a=>uniq.forEach(b=>{if(a.s<b.s&&pairOK(a.s,b.s)){const sc=a.w+b.w+(dn(b.s)>dn(new Date().toISOString().slice(0,10))?1:0);if(!best||sc>best.sc)best={a:a.s,b:b.s,sc};}}));
+    if(best){deb=best.a;fin=best.b;why="تاريخان متطابقان (سنة)";}}
+  if(o.fin){/* الوثيقة الحالية: إن كان النص يحتوي نهايتها وبدايتها (أو لا شيء بعدها) فهي نفسها */const has=x=>uniq.some(c=>c.s===x);
+    if(!deb&&has(o.fin)&&(has(o.deb)||!uniq.some(c=>dn(c.s)>dn(o.fin)+300))){deb=o.deb||"";fin=o.fin;why="نفس الوثيقة الحالية";}
+    if(!deb){const r=uniq.find(c=>{const g=dn(c.s)-dn(o.fin);return g>=0&&g<=10;});if(r){deb=r.s;fin=kind==="ct"?add(r.s,1):add(r.s,1,-1);why="تجديد بعد "+o.fin.split("-").reverse().join("/");}}}
+  if(!deb&&uniq.length===1&&!uniq[0].fix){const s=uniq[0].s;if(dn(s)>dn(new Date().toISOString().slice(0,10))){fin=s;deb=kind==="ct"?add(s,-1):add(s,-1,1);}else{deb=s;fin=kind==="ct"?add(s,1):add(s,1,-1);}why="تاريخ واحد مقروء";}
+  return {deb,fin,why,dates:uniq.map(c=>c.s).sort()};}
+window.EGTPHDoc={docDates,vehicleGuess,vehiclePick,approxIn,toGray,resize,blankInfo,quality,bestCopy,dHash,hamming,isDuplicate,sauvola,skewAngle,skewInfo,cardBox,duplexPlan,manualDuplexPasses,DOC_RULES,classify,learn,datesIn,whiten,edgeCut,newModel,train,predict,decide,extract,splitPages,addVersion,restoreVersion,sha256};
 })();
