@@ -103,10 +103,10 @@
   }
   // مجلد Drive للمشروع أو الجهة
   function folderFor(proj, commune) {
-    var key = (commune || proj || "عام").replace(/[\\/:*?"<>|]/g, "-").slice(0, 80);
+    var key = (commune || proj || "عام").replace(/[\\/:*?"<>|]/g, "-").slice(0, 80), yr = String(new Date().getFullYear());
     return db.get("/settings/driveRoot").then(function (rid) {
       return rid || E.drive.folder(ROOT).then(function (n) { return db.put("/settings/driveRoot", n).then(function () { return n; }); });
-    }).then(function (rid) { return E.drive.folder(key, rid); });
+    }).then(function (rid) { return E.drive.folder(yr, rid); }).then(function (yid) { return E.drive.folder(key, yid); });
   }
 
   // ───── الترقيم الآلي لسجل الصادر ─────

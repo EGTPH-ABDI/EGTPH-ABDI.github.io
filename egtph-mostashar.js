@@ -164,8 +164,9 @@
   // حفظ وثيقة: Drive إن كان مربوطا، وإلا Firebase (يُنقل لاحقا)
   function storeDoc(db, id, file, pages, name, folderName) {
     if (!drive.ready()) return saveFile(db, id, pages).then(function (f) { f.pendingDrive = true; return f; });
-    return db.get("/settings/driveFolder").then(function (fid) {
-      return fid || drive.folder(folderName).then(function (nid) { return db.put("/settings/driveFolder", nid).then(function () { return nid; }); });
+    var fkey = "/settings/driveFolders/" + String(folderName).replace(/[.#$\[\]\/]/g, "_");
+    return db.get(fkey).then(function (fid) {
+      return fid || drive.folder(folderName).then(function (nid) { return db.put(fkey, nid).then(function () { return nid; }); });
     }).then(function (fid) {
       var ext = file && /pdf$/i.test(file.type || file.name || "") ? ".pdf" : ".jpg";
       return drive.upload(file && ext === ".pdf" ? file : pages[0].data, name + ext, fid);

@@ -9,7 +9,8 @@
   var esc = E.esc;
   function d2(s) { if (!s) return "—"; var p = String(s).split("-"); return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0] : s; }
   function today() { return new Date().toISOString().slice(0, 10); }
-  var FOLDER = "EGTPH — وثائق المحاسبة 2026";
+  // مجلد Drive حسب السنة المالية للوثيقة
+  function FY(date) { return "EGTPH — وثائق المحاسبة " + (/^\d{4}/.test(date || "") ? String(date).slice(0, 4) : new Date().getFullYear()); }
 
   // ───── الواجهة: المحادثة أولا ─────
   var css = document.createElement("style");
@@ -74,7 +75,7 @@
         if (dup) warn.push("فاتورة بنفس الرقم والمبلغ مسجلة سابقا — قد تكون مكررة");
         var id = E.uid();
         step("🧾 أحفظ الفاتورة" + (E.drive.ready() ? " وصورتها في Drive…" : "…"));
-        return E.thumbOf(pages[0].data).then(function (t) { r.thumb = t; return E.storeDoc(db, id, file, pages, E.docName(r.date, r.party, "فاتورة " + (r.num || ""), r.ttc), FOLDER); })
+        return E.thumbOf(pages[0].data).then(function (t) { r.thumb = t; return E.storeDoc(db, id, file, pages, E.docName(r.date, r.party, "فاتورة " + (r.num || ""), r.ttc), FY(r.date)); })
           .then(function (f) { r.file = f; r.warn = warn; return db.put("/invoices/" + id, r); })
           .then(function () { r.id = id; INV[id] = r; if (v.conflicts.length) warn.unshift("لم تتفق القراءات على: " + v.conflicts.join("، ") + " — راجع"); return card(); });
         function card() {
@@ -98,7 +99,7 @@
         var m = t.match(/وسيط\s*[:：]?\s*([^\n،,]+)/); if (m) c.inter = m[1].trim();
         var id = E.uid();
         step("🧾 أحفظ الشيك…");
-        return E.storeDoc(db, "chq_" + id, file, pages, E.docName(today(), c.benef || c.inter, "شيك " + c.num, c.montant / 100), FOLDER)
+        return E.storeDoc(db, "chq_" + id, file, pages, E.docName(today(), c.benef || c.inter, "شيك " + c.num, c.montant / 100), FY(c.date || today()))
           .then(function (f) { c.file = f; return bput("cheques", id, c); })
           .then(function () {
             var warn = []; if (!c.date) warn.push("الشيك بدون تاريخ"); if (!c.benef) warn.push("الشيك بدون مستفيد مكتوب");
@@ -149,7 +150,7 @@
       if (info.solde != null) { var diff = start + mv - info.solde; check = Math.abs(diff) <= 1 ? "✓ الرصيد متطابق مع الكشف (" + c2(info.solde) + ")" : "⚠️ فرق في الرصيد: " + c2(diff) + " — راجع الأسطر"; }
       var rid = E.uid(), rel = { compte: acc, from: info.from || keep[0] && keep[0].date || "", to: info.to || keep.length && keep[keep.length - 1].date || "", solde_fin: info.solde != null ? info.solde : null, at: Date.now(), n: keep.length };
       step("🏦 أحفظ " + keep.length + " عملية…");
-      return E.storeDoc(db, "rel_" + rid, file, pages, E.docName(rel.to, cname(acc), "كشف " + (rel.from || "") + " إلى " + (rel.to || "")), FOLDER)
+      return E.storeDoc(db, "rel_" + rid, file, pages, E.docName(rel.to, cname(acc), "كشف " + (rel.from || "") + " إلى " + (rel.to || "")), FY(rel.to))
         .then(function (f) { rel.file = f; return bput("releves", rid, rel); })
         .then(function () {
           return Promise.all(keep.map(function (o) {
@@ -174,7 +175,7 @@
     step("📄 أقرأ الوثيقة…");
     return E.aiVerified({ json: true, max: 700, temperature: 0, raw: true, image: img64(pages[0]), prompt: RECU_PROMPT }, { keys: ["date", "montant", "ref"] }).then(function (v) {
       var j = v.data || {}, id = E.uid(), r = { kind: j.kind || kind, org: j.org || "", date: /^\d{4}-\d\d-\d\d$/.test(j.date || "") ? j.date : today(), periode: j.periode || "", montant: toC(j.montant), ref: j.ref || "", note: j.note || "", at: Date.now() };
-      return E.storeDoc(db, "doc_" + id, file, pages, E.docName(r.date, r.org, r.kind, r.montant / 100), FOLDER).then(function (f) { r.file = f; return db.put("/docs/" + id, r); }).then(function () {
+      return E.storeDoc(db, "doc_" + id, file, pages, E.docName(r.date, r.org, r.kind, r.montant / 100), FY(r.date)).then(function (f) { r.file = f; return db.put("/docs/" + id, r); }).then(function () {
         return { html: '<div class="card2"><h4>✓ حفظت الوثيقة: ' + esc(r.kind) + "</h4><table><tr><td>الجهة</td><td>" + esc(r.org || "—") + "</td></tr><tr><td>التاريخ</td><td>" + d2(r.date) + (r.periode ? " — الفترة " + esc(r.periode) : "") + '</td></tr><tr><td>المبلغ</td><td class="n">' + c2(r.montant) + "</td></tr><tr><td>المرجع</td><td>" + esc(r.ref || "—") + "</td></tr></table><div>" + esc(r.note) + "</div>" + noteLine(v) + "</div>" };
       });
     });
@@ -182,6 +183,12 @@
 
   // ───── أوامر مكتوبة: «الشيك 6980427 سُحب اليوم»، «فاتورة DJEBBOUR مدفوعة» ─────
   function doText(text, step) {
+    if (/سل(ّ)?مت|أعطيت|اعطيت|وصلت/.test(text) && /المحاسب/.test(text) && /فاتور/.test(text) && window.ACCT) {
+      var ids = ACCT.invs().filter(function (x) { return x.type === "achat" && ACCT.isRecu(x) && !ACCT.isLivre(x); }).map(function (x) { return x.id; });
+      if (!ids.length) return Promise.resolve({ html: '<div class="card2">✓ لا توجد فواتير غير مسلّمة.</div>' });
+      return ACCT.deliver(ids).then(function (n) { return { html: '<div class="card2"><h4>✓ علّمت ' + n + " فاتورة «مسلّمة للمحاسب» بتاريخ اليوم</h4></div>" }; });
+    }
+    if (/ملف المحاسب|صدّر|صدر للمحاسب|excel|إكسل|اكسل/i.test(text)) return Promise.resolve({ html: '<div class="card2"><h4>📤 ملف المحاسب</h4><div>اضغط الزر لتنزيله (Excel: الفواتير المستلمة، غير المسلّمة، الناقصة، الشيكات المعلقة، عمليات كل حساب، وضعية TVA).</div></div>', acts: [{ t: "📤 تنزيل ملف المحاسب", a: "export" }] });
     if (!/شيك|فاتور|سحب|سُحب|مدفوع|دفعت|خلصت|وسيط|المورد|cheque|facture/i.test(text)) return Promise.resolve(null);
     var ch = Object.keys(BANK.data.cheques).map(function (k) { var c = BANK.data.cheques[k]; return { id: k, num: c.num, montant: c2(c.montant), benef: c.benef, inter: c.inter, statut: c.statut }; });
     var inv = Object.keys(INV).map(function (k) { var x = INV[k]; return { id: k, num: x.num, party: x.party, ttc: E.money(x.ttc), type: x.type, paid: x.paid }; });
@@ -231,6 +238,7 @@
 
   function onAction(a, arg) {
     if (a === "qanun") { location.href = "../qanun/"; return; }
+    if (a === "export") { var x = document.getElementById("acExport"); if (x) x.click(); return; }
     document.body.classList.add("reg"); $("regBtn").textContent = "💬 المحادثة";
     var tab = function (t) { var b = document.querySelector('nav button[data-t="' + t + '"]'); if (b) b.click(); };
     if (a === "inv" && INV[arg]) { tab("inv"); openInv(INV[arg]); }
@@ -250,7 +258,7 @@
     jobs.forEach(function (j) {
       p = p.then(function () { return E.loadFile(db, j.fid, j.rec.file); }).then(function (pages) {
         if (!pages.length) return;
-        return E.storeDoc(db, j.fid, null, pages.map(function (d) { return { data: d }; }), j.name, FOLDER).then(function (f) {
+        return E.storeDoc(db, j.fid, null, pages.map(function (d) { return { data: d }; }), j.name, FY(j.rec.date || j.rec.to || j.rec.remis)).then(function (f) {
           if (f.pendingDrive) return;
           var r = Object.assign({}, j.rec); delete r.id; r.file = f;
           return db.put("/" + (j.coll === "cheques" || j.coll === "releves" ? j.coll : "invoices") + "/" + j.id, r).then(function () {
@@ -270,7 +278,7 @@
     chat = E.chat($("agent"), {
       mode: "compta", key: "compta_agent", db: db, context: window.comptaContext, handler: handler, onAction: onAction,
       title: "🧾 محاسب EGTPH", intro: "أرسل صورة شيك أو فاتورة أو كشف بنكي أو وصل، فأتعرّف عليها وأسجّلها وحدي. أو اكتب: «الشيك 6980427 سُحب اليوم»، «فاتورة DJEBBOUR مدفوعة»، أو اسألني: «كم الشيكات المعلقة؟»",
-      examples: ["كم الشيكات المعلقة ومن المستفيدون؟", "ما العمليات البنكية غير المبررة؟", "كم الرسم الواجب دفعه هذا الشهر؟"]
+      examples: ["ما الفواتير التي لم أسلّمها للمحاسب؟", "ما الفواتير الناقصة (شيكات بدون فاتورة)؟", "كم الشيكات المعلقة ومن المستفيدون؟", "حضّر ملف المحاسب"]
     });
   }
   // ينتظر تحميل البيانات (boot في index.html)
