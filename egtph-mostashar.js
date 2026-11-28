@@ -101,6 +101,78 @@
     function diffKeys(a, b) { return (opts.keys || []).filter(function (k) { return normV(a[k]) !== normV(b[k]); }); }
   }
 
+  // ───────── Google Drive (حفظ الوثائق في Drive حسابك، صلاحية drive.file فقط) ─────────
+  var GCID = "809151770096-mq6ooqqjgrs2e9rkj25hljasv85nhug2.apps.googleusercontent.com";
+  var drive = (function () {
+    var KEYT = "egtph_drive_tok", tokc = null, gisP = null;
+    function gis() {
+      if (gisP) return gisP;
+      return gisP = new Promise(function (res, rej) {
+        if (g.google && g.google.accounts && g.google.accounts.oauth2) return res();
+        var s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+        s.onload = function () { res(); }; s.onerror = function () { gisP = null; rej(new Error("تعذر تحميل Google")); };
+        document.head.appendChild(s);
+      });
+    }
+    function saved() { try { var t = JSON.parse(localStorage.getItem(KEYT)); return t && t.exp > Date.now() + 60000 ? t.tok : null; } catch (e) { return null; } }
+    // يجب أن تُستدعى من ضغطة زر (نافذة Google)
+    function connect(silent) {
+      return gis().then(function () {
+        return new Promise(function (res, rej) {
+          tokc = g.google.accounts.oauth2.initTokenClient({
+            client_id: GCID, scope: "https://www.googleapis.com/auth/drive.file",
+            callback: function (r) {
+              if (r.error) return rej(new Error(r.error));
+              try { localStorage.setItem(KEYT, JSON.stringify({ tok: r.access_token, exp: Date.now() + (r.expires_in || 3600) * 1000 })); localStorage.setItem(KEYT + "_ok", "1"); } catch (e) {}
+              res(r.access_token);
+            }
+          });
+          tokc.requestAccessToken({ prompt: silent ? "" : "consent" });
+        });
+      });
+    }
+    function token() { var t = saved(); if (t) return Promise.resolve(t); return Promise.reject(new Error("drive-not-connected")); }
+    function linked() { try { return !!localStorage.getItem(KEYT + "_ok"); } catch (e) { return false; } }
+    function req(method, url, body, headers) {
+      return token().then(function (t) {
+        return fetch(url, { method: method, headers: Object.assign({ Authorization: "Bearer " + t }, headers || {}), body: body });
+      }).then(function (r) { if (r.status === 401) { try { localStorage.removeItem(KEYT); } catch (e) {} throw new Error("drive-not-connected"); } if (!r.ok) throw new Error("Drive " + r.status); return r.json(); });
+    }
+    function folder(name, parent) {
+      var q = "name='" + name.replace(/'/g, "\\'") + "' and mimeType='application/vnd.google-apps.folder' and trashed=false" + (parent ? " and '" + parent + "' in parents" : "");
+      return req("GET", "https://www.googleapis.com/drive/v3/files?fields=files(id,name)&q=" + encodeURIComponent(q)).then(function (d) {
+        if (d.files && d.files.length) return d.files[0].id;
+        return req("POST", "https://www.googleapis.com/drive/v3/files?fields=id", JSON.stringify({ name: name, mimeType: "application/vnd.google-apps.folder", parents: parent ? [parent] : undefined }), { "Content-Type": "application/json" }).then(function (f) { return f.id; });
+      });
+    }
+    function dataToBlob(dataUrl) { var p = dataUrl.split(","), mime = p[0].match(/:(.*?);/)[1], b = atob(p[1]), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Blob([u], { type: mime }); }
+    // رفع ملف (Blob أو dataURL) → {id, link}
+    function upload(fileOrData, name, folderId) {
+      var blob = typeof fileOrData === "string" ? dataToBlob(fileOrData) : fileOrData;
+      var meta = { name: name, parents: folderId ? [folderId] : undefined };
+      var fd = new FormData();
+      fd.append("metadata", new Blob([JSON.stringify(meta)], { type: "application/json" }));
+      fd.append("file", blob);
+      return req("POST", "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink", fd).then(function (f) { return { id: f.id, link: f.webViewLink }; });
+    }
+    return { connect: connect, token: token, linked: linked, folder: folder, upload: upload, ready: function () { return !!saved(); } };
+  })();
+  // اسم موحد: «التاريخ — الطرف — الوثيقة — المبلغ»
+  function docName(date, party, what, amount, ext) {
+    return [date || new Date().toISOString().slice(0, 10), party || "—", what || "وثيقة", amount ? money(amount) : ""].filter(Boolean).join(" — ").replace(/[\\/:*?"<>|]/g, "-").slice(0, 150) + (ext || "");
+  }
+  // حفظ وثيقة: Drive إن كان مربوطا، وإلا Firebase (يُنقل لاحقا)
+  function storeDoc(db, id, file, pages, name, folderName) {
+    if (!drive.ready()) return saveFile(db, id, pages).then(function (f) { f.pendingDrive = true; return f; });
+    return db.get("/settings/driveFolder").then(function (fid) {
+      return fid || drive.folder(folderName).then(function (nid) { return db.put("/settings/driveFolder", nid).then(function () { return nid; }); });
+    }).then(function (fid) {
+      var ext = file && /pdf$/i.test(file.type || file.name || "") ? ".pdf" : ".jpg";
+      return drive.upload(file && ext === ".pdf" ? file : pages[0].data, name + ext, fid);
+    }).then(function (r) { return { drive: r.id, link: r.link, pages: pages.length }; })
+      .catch(function () { return saveFile(db, id, pages).then(function (f) { f.pendingDrive = true; return f; }); });
+  }
+
   // ───────── قاعدة البيانات (متعددة القواعد) ─────────
   // root: فرع البرنامج، مثل "/egtph/compta". الفهرس والإعدادات في القاعدة الرئيسية.
   function DB(root) {
@@ -255,7 +327,7 @@
   // ───────── واجهة الدردشة (تُركّب داخل عنصر) ─────────
   // opts: {mode:"law"|"compta", key:"…", examples:[…], title, intro}
   function chat(el, opts) {
-    var KEY = "egtph_chat_" + opts.key, S, busy = false, img = null;
+    var KEY = "egtph_chat_" + opts.key, S, busy = false, img = null, pendingFiles = [], waitText = "";
     try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { S = {}; }
     S.convs = S.convs || [];
     el.classList.add("egm-chat");
@@ -274,7 +346,7 @@
       timer = setTimeout(function () {
         Object.keys(dirty).forEach(function (id) {
           var cv = S.convs.find(function (x) { return x.id === id; }); delete dirty[id]; if (!cv || !cv.msgs.length) return;
-          var clean = { id: cv.id, title: cv.title, at: cv.at || Date.now(), msgs: cv.msgs.map(function (m) { var o = { role: m.role, content: m.content }; if (m.thumb) o.thumb = m.thumb; if (m.provider) o.provider = m.provider; if (m.sources) o.sources = m.sources; if (m.error) o.error = true; return o; }) };
+          var clean = { id: cv.id, title: cv.title, at: cv.at || Date.now(), msgs: cv.msgs.map(function (m) { var o = { role: m.role, content: m.content }; if (m.thumb) o.thumb = m.thumb; if (m.provider) o.provider = m.provider; if (m.sources) o.sources = m.sources; if (m.error) o.error = true; if (m.html) o.html = m.html; if (m.acts) o.acts = m.acts; return o; }) };
           opts.db.put("/chats/" + id, clean).catch(function () { dirty[id] = 1; });
         });
       }, 800);
@@ -307,9 +379,11 @@
         var meta = "";
         if (m.sources && m.sources.length) meta += '<div class="egm-meta"><b>المصادر:</b><br>' + m.sources.map(function (s) { return '[' + s.n + '] <a href="' + esc(s.url || "#") + '" target="_blank" rel="noopener">' + esc(s.title) + ' — المادة ' + esc(s.article) + '</a>'; }).join("<br>") + '</div>';
         if (m.provider) meta += '<div class="egm-meta">أجاب: ' + esc(m.provider) + '</div>';
-        return '<div class="egm-m egm-bot">' + (m.error ? '<b>⚠️ ' + esc(m.content) + '</b>' : md(m.content)) + meta + '<div class="egm-tools"><button data-c="' + i + '">نسخ</button>' + (m.error ? '<button data-r="1">إعادة</button>' : "") + '</div></div>';
-      }).join("") + (busy ? '<div class="egm-wait">● ● ● أبحث في الجريدة الرسمية وأحضّر الإجابة…</div>' : "");
+        var acts = (m.acts || []).map(function (a) { return '<button data-act="' + esc(a.a) + '" data-arg="' + esc(a.arg || "") + '">' + esc(a.t) + "</button>"; }).join("");
+        return '<div class="egm-m egm-bot">' + (m.error ? '<b>⚠️ ' + esc(m.content) + '</b>' : (m.html || md(m.content))) + meta + '<div class="egm-tools">' + acts + '<button data-c="' + i + '">نسخ</button>' + (m.error ? '<button data-r="1">إعادة</button>' : "") + '</div></div>';
+      }).join("") + (busy ? '<div class="egm-wait">' + esc(waitText || "● ● ● أبحث في الجريدة الرسمية وأحضّر الإجابة…") + '</div>' : "");
       log.querySelectorAll("[data-c]").forEach(function (b) { b.onclick = function () { var t = c.msgs[+b.dataset.c].content; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { b.textContent = "✓"; }, function () { prompt("انسخ:", t); }); }; });
+      log.querySelectorAll("[data-act]").forEach(function (b) { b.onclick = function () { if (opts.onAction) opts.onAction(b.dataset.act, b.dataset.arg); }; });
       log.querySelectorAll("[data-r]").forEach(function (b) { b.onclick = function () { c.msgs.pop(); go(c); }; });
       log.scrollTop = log.scrollHeight;
     }
@@ -319,16 +393,23 @@
       var body = { mode: opts.mode, messages: c.msgs.filter(function (m) { return !m.error; }).map(function (m) { return { role: m.role, content: m.content }; }) };
       if (opts.context) { try { var ctx = opts.context(); if (ctx) { var lm = body.messages[body.messages.length - 1]; lm.content = "【معطيات برنامج EGTPH الحالية — استعملها للإجابة عن أسئلتي حول بياناتي، ولا تقل إنك لا تصل إليها】\n" + ctx + "\n【نهاية المعطيات】\n\nسؤالي: " + lm.content; } } catch (e) {} }
       if (last && last.image) body.image = last.image;
-      api("/chat", body).then(function (d) {
+      var files = pendingFiles; pendingFiles = [];
+      var step = function (t) { waitText = t; render(); };
+      (opts.handler ? Promise.resolve(opts.handler(last ? last.content : "", files, c, step)) : Promise.resolve(null)).then(function (h) {
+        if (h) return h;
+        step("● ● ● أبحث وأحضّر الإجابة…");
+        return api("/chat", body).then(function (d) { return { content: d.answer, provider: d.provider, sources: d.sources }; });
+      }).then(function (d) {
         c.msgs.forEach(function (x) { delete x.image; });
-        c.msgs.push({ role: "assistant", content: d.answer, provider: d.provider, sources: d.sources });
+        c.msgs.push({ role: "assistant", content: d.content, html: d.html, provider: d.provider, sources: d.sources, acts: d.acts });
       }).catch(function (e) { c.msgs.push({ role: "assistant", content: e.message || "تعذر الاتصال", error: true }); })
-        .then(function () { busy = false; c.at = Date.now(); save(c.id); render(); });
+        .then(function () { busy = false; waitText = ""; c.at = Date.now(); save(c.id); render(); });
     }
     function send(text) {
       text = (text != null ? text : ta.value).trim();
-      if (busy || (!text && !img)) return;
-      var c = cur(), m = { role: "user", content: text || "اقرأ هذه الوثيقة وأعطني التحليل." };
+      if (busy || (!text && !img && !pendingFiles.length)) return;
+      var c = cur(), m = { role: "user", content: text || (opts.handler ? "📎 " + pendingFiles.map(function (f) { return f.name; }).join("، ") : "اقرأ هذه الوثيقة وأعطني التحليل.") };
+      if (opts.handler && pendingFiles.length) { m.thumb = img && img.thumb; img = null; }
       if (img) { m.image = { mime: "image/jpeg", data: img.data }; m.thumb = img.thumb; }
       c.msgs.push(m); if (c.title === "محادثة جديدة") c.title = m.content.slice(0, 50); c.at = Date.now();
       ta.value = ""; img = null; att.style.display = "none"; go(c);
@@ -336,16 +417,23 @@
     el.querySelector("[data-a=send]").onclick = function () { send(); };
     el.querySelector("[data-a=new]").onclick = function () { S.cur = null; save(); render(); };
     el.querySelector("[data-a=cam]").onclick = function () { file.click(); };
-    el.querySelector("[data-a=x]").onclick = function () { img = null; att.style.display = "none"; };
+    el.querySelector("[data-a=x]").onclick = function () { img = null; pendingFiles = []; att.style.display = "none"; };
     pick.onchange = function () { if (pick.value) { S.cur = pick.value; save(); render(); } };
     ta.addEventListener("input", function () { ta.style.height = "auto"; ta.style.height = Math.min(150, ta.scrollHeight) + "px"; });
+    if (opts.handler) file.multiple = true;
     file.onchange = function () {
+      if (opts.handler) {
+        pendingFiles = [].slice.call(file.files); file.value = ""; if (!pendingFiles.length) return;
+        att.querySelector("span").textContent = pendingFiles.length + " ملف مرفق";
+        filePages(pendingFiles[0], 1).then(function (pg) { return thumbOf(pg[0].data); }).then(function (t) { img = { thumb: t }; att.querySelector("img").src = t; att.style.display = "flex"; }).catch(function () { att.style.display = "flex"; });
+        return;
+      }
       var f = file.files[0]; file.value = ""; if (!f) return;
       filePages(f, 1).then(function (pages) { return thumbOf(pages[0].data).then(function (t) { img = { data: pages[0].data.split(",")[1], thumb: t }; att.querySelector("img").src = t; att.style.display = "flex"; }); })
         .catch(function (e) { alert(e.message); });
     };
     render(); sync();
-    return { ask: function (text, image) { if (image) img = image; send(text); } };
+    return { ask: function (text, image) { if (image) img = image; send(text); }, say: function (html, acts) { var c = cur(); c.msgs.push({ role: "assistant", content: html.replace(/<[^>]+>/g, " "), html: html, acts: acts }); c.at = Date.now(); save(c.id); render(); }, render: render };
   }
 
   var CSS = '.egm-chat{display:flex;flex-direction:column;height:100%;min-height:0}.egm-bar{display:flex;gap:6px;padding:6px 0}.egm-bar button,.egm-bar select{border:1px solid #111;background:#fff;border-radius:10px;padding:6px 8px;font:inherit;font-size:13px}.egm-bar select{flex:1;min-width:0}' +
@@ -357,5 +445,5 @@
     '.egm-row{display:flex;gap:6px;align-items:flex-end;padding-top:6px}.egm-row textarea{flex:1;resize:none;border:2px solid #111;border-radius:12px;padding:8px 10px;font:inherit;font-size:16px;min-height:44px;max-height:150px}.egm-i{width:44px;height:44px;border:2px solid #111;border-radius:12px;background:#fff;font-size:18px;flex:none}.egm-send{background:#111;color:#fff}';
   var st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
 
-  g.EGM = { API: API, init: init, tok: tok, api: api, DB: DB, viewer: viewer, esc: esc, uid: uid, money: money, num: num, md: md, chat: chat, aiVerified: aiVerified, filePages: filePages, thumbOf: thumbOf, saveFile: saveFile, loadFile: loadFile };
+  g.EGM = { API: API, init: init, tok: tok, api: api, DB: DB, viewer: viewer, esc: esc, uid: uid, money: money, num: num, md: md, chat: chat, aiVerified: aiVerified, drive: drive, docName: docName, storeDoc: storeDoc, filePages: filePages, thumbOf: thumbOf, saveFile: saveFile, loadFile: loadFile };
 })(window);
