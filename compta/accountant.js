@@ -15,7 +15,7 @@
   // ───── الواجهة ─────
   document.querySelector("nav").insertAdjacentHTML("afterbegin", '<button data-t="acct">📒 المحاسب</button>');
   document.querySelector("main").insertAdjacentHTML("afterbegin", '<section id="t-acct"><div class="card np"><div class="row">' +
-    '<button class="btn k" id="acExport">📤 ملف المحاسب (Excel)</button><button class="btn" id="acImport">📥 استيراد سجل Excel</button><input type="file" id="acFile" accept=".xlsx,.xls" hidden>' +
+    '<button class="btn k" id="acExport">📤 ملف المحاسب (Excel)</button><button class="btn k" id="acDrive">☁️ استيراد من Drive</button><button class="btn" id="acImport">📥 استيراد ملف Excel</button><input type="file" id="acFile" accept=".xlsx,.xls" hidden>' +
     '<button class="btn" onclick="print()">🖨️</button></div><div class="muted" id="acMsg"></div></div><div id="acBox"></div></section>');
   var btn = document.querySelector('nav button[data-t="acct"]');
 
@@ -56,36 +56,73 @@
 
   // ───── استيراد سجل Excel (بنية «الفواتير المستلمة») ─────
   $("acImport").onclick = function () { $("acFile").click(); };
-  $("acFile").onchange = function () {
-    var f = this.files[0]; this.value = ""; if (!f) return;
-    $("acMsg").textContent = "⏳ أقرأ الملف…";
-    Promise.all([xlsx(), f.arrayBuffer()]).then(function (r) {
-      var X = r[0], wb = X.read(r[1]), ws = wb.Sheets[wb.SheetNames[0]], rows = X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
-      var hi = rows.findIndex(function (r) { return r && r.some(function (c) { return /المورد/.test(String(c || "")); }) && r.some(function (c) { return /TTC/.test(String(c || "")); }); });
-      if (hi < 0) throw new Error("لم أجد سطر العناوين (المورد، TTC…)");
-      var H = rows[hi].map(function (c) { return String(c || ""); }), col = function (re) { return H.findIndex(function (h) { return re.test(h); }); };
-      var C = { party: col(/المورد/), num: col(/رقم الفاتورة/), date: col(/تاريخ/), ht: col(/^HT/), rate: col(/نسبة/), tva: col(/^TVA/), tb: col(/طابع|رسوم/), ttc: col(/TTC/), pay: col(/الدفع/), note: col(/ملاحظة/), liv: col(/مسل/) };
-      var out = [], skip = 0;
-      rows.slice(hi + 1).forEach(function (r) {
-        if (!r || typeof r[0] !== "number" || !r[C.party]) return;
-        var dt = String(r[C.date] || ""), dm = dt.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/), num = String(r[C.num] || "").trim(), note = String(r[C.note] || "").trim();
-        var pay = String(r[C.pay] || "").trim(), pd = pay.match(/\((\d{1,2})\/(\d{1,2})\/(\d{4})\)/);
-        var x = { type: "achat", party: String(r[C.party]).trim(), num: /لدى المحاسب|—/.test(num) ? "" : num, date: dm ? dm[3] + "-" + dm[2].padStart(2, "0") + "-" + dm[1].padStart(2, "0") : "",
-          ht: E.num(r[C.ht]), rate: parseInt(String(r[C.rate] || "19"), 10) || 0, tva: E.num(r[C.tva]), timbre: E.num(r[C.tb]), ttc: E.num(r[C.ttc]),
-          payref: /^[—\s()-]*$/.test(pay) ? "" : pay, note: note + (/لدى المحاسب/.test(num) ? (note ? " — " : "") + "الفاتورة لدى المحاسب" : ""), livre: /نعم/.test(String(r[C.liv] || "")) ? 1 : 0,
-          recu: /لم تُستلم|لم تستلم|غير مستلمة/.test(note) ? 0 : 1, acc: "602", mode: /نقد|سحب/.test(pay) ? "53" : "512", src: "excel", at: Date.now() };
-        x.paid = x.payref ? 1 : 0; if (pd) x.pdate = pd[3] + "-" + pd[2].padStart(2, "0") + "-" + pd[1].padStart(2, "0");
-        if (/mesnoua/i.test(x.party)) x.acc = "607";
-        var dup = invs().some(function (y) { return y.party === x.party && Math.abs((+y.ttc || 0) - x.ttc) < 1 && (y.num || "") === x.num && (y.date || "") === x.date; });
-        if (dup) skip++; else out.push(x);
-      });
-      if (!out.length) { $("acMsg").textContent = "لا جديد: كل الأسطر موجودة (" + skip + ")."; return; }
-      if (!confirm("استيراد " + out.length + " فاتورة" + (skip ? " (وتجاهل " + skip + " موجودة)" : "") + "؟")) { $("acMsg").textContent = ""; return; }
-      $("acMsg").textContent = "⏳ أحفظ " + out.length + " فاتورة…";
-      return Promise.all(out.map(function (x) { var id = E.uid(); return db.put("/invoices/" + id, x).then(function () { x.id = id; INV[id] = x; }); }))
-        .then(function () { $("acMsg").textContent = "✓ استوردت " + out.length + " فاتورة من الملف."; if (window.renderAll) renderAll(); else render(); });
+  $("acFile").onchange = function () { var f = this.files[0]; this.value = ""; if (f) f.arrayBuffer().then(importBuf); };
+  // من Drive مباشرة (Google Picker)
+  $("acDrive").onclick = function () {
+    $("acMsg").textContent = "⏳ أفتح Drive…";
+    E.drive.token().catch(function () { return E.drive.connect(false).then(function () { return E.drive.token(); }); }).then(function (tok) {
+      return new Promise(function (res, rej) {
+        function go() { gapi.load("picker", function () {
+          var view = new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setIncludeFolders(true).setMimeTypes("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel").setMode(google.picker.DocsViewMode.LIST);
+          new google.picker.PickerBuilder().setAppId("809151770096").setOAuthToken(tok).addView(view).setLocale("ar").setTitle("اختر ملف المحاسبة (Excel)")
+            .setCallback(function (d) { if (d.action === "picked") res(d.docs[0].id); else if (d.action === "cancel") rej(new Error("أُلغي")); }).build().setVisible(true);
+        }); }
+        if (window.gapi) go(); else { var sc = document.createElement("script"); sc.src = "https://apis.google.com/js/api.js"; sc.onload = go; sc.onerror = function () { rej(new Error("تعذر تحميل Drive")); }; document.head.appendChild(sc); }
+      }).then(function (id) { $("acMsg").textContent = "⏳ أنزّل الملف…"; return fetch("https://www.googleapis.com/drive/v3/files/" + id + "?alt=media", { headers: { Authorization: "Bearer " + tok } }); })
+        .then(function (r) { if (!r.ok) throw new Error("Drive " + r.status); return r.arrayBuffer(); }).then(importBuf);
     }).catch(function (e) { $("acMsg").textContent = "⚠️ " + e.message; });
   };
+  function ymdOf(v) { if (v instanceof Date) return v.toISOString().slice(0, 10); if (typeof v === "number" && v > 30000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10); var m = String(v || "").match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? m[3] + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0") : ""; }
+  function grid(X, ws) { return X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }); }
+  function headAt(rows, need) { return rows.findIndex(function (r) { return r && need.every(function (re) { return r.some(function (c) { return re.test(String(c || "")); }); }); }); }
+  function importBuf(buf) {
+    $("acMsg").textContent = "⏳ أقرأ الملف…";
+    return xlsx().then(function (X) {
+      var wb = X.read(buf, { cellDates: true }), out = [], skip = 0;
+      function same(y, x) { if (y.type !== x.type || y.party !== x.party || Math.abs((+y.ttc || 0) - x.ttc) >= 1) return false; if (x.num) return (y.num || "") === x.num; return (y.date || "") === (x.date || "") && (y.payref || "") === (x.payref || "") && (y.pdate || "") === (x.pdate || ""); }
+      function add(x) { var dup = invs().some(function (y) { return same(y, x); }) || out.some(function (y) { return same(y, x); }); if (dup) skip++; else out.push(x); }
+      // 1) الفواتير المستلمة: أولوية لورقة «للمحاسب — الفواتير المستلمة» ثم أي ورقة فيها المورد + TTC
+      var names = wb.SheetNames.slice().sort(function (a, b) { return (/للمحاسب.*الفواتير المستلمة/.test(b) ? 1 : 0) - (/للمحاسب.*الفواتير المستلمة/.test(a) ? 1 : 0); });
+      var invSheet = names.find(function (n) { var R = grid(X, wb.Sheets[n]); return !/غير مستلمة|قبل/.test(n) && headAt(R, [/المورد/, /TTC/]) >= 0; });
+      [invSheet].concat(names.filter(function (n) { return /قبل/.test(n); })).filter(Boolean).forEach(function (n) {
+        var rows = grid(X, wb.Sheets[n]), hi = headAt(rows, [/المورد/, /TTC/]); if (hi < 0) return;
+        var H = rows[hi].map(function (c) { return String(c || ""); }), col = function (re) { return H.findIndex(function (h) { return re.test(h); }); };
+        var C = { party: col(/المورد/), num: col(/رقم الفاتورة/), date: col(/تاريخ الفاتورة/) >= 0 ? col(/تاريخ الفاتورة/) : col(/تاريخ/), ht: col(/^HT/), rate: col(/نسبة/), tva: col(/^TVA/), tb: col(/طابع|رسوم/), ttc: col(/فاتورة TTC|^TTC/), pay: col(/^الدفع|طريقة الدفع/), ref: col(/مرجع الدفع|رقم الشيك/), pdate: col(/تاريخ الدفع|تاريخ الشيك/), bank: col(/^البنك/), note: col(/ملاحظة/), liv: col(/مسل/) };
+        rows.slice(hi + 1).forEach(function (r) {
+          if (!r || !r[C.party] || /المجموع|الإجمالي/.test(String(r[C.party]))) return;
+          var ttc = E.num(r[C.ttc]); if (!ttc) return;
+          var num = String(r[C.num] == null ? "" : r[C.num]).trim(), note = C.note >= 0 ? String(r[C.note] || "").trim() : "";
+          var pay = [C.bank >= 0 ? r[C.bank] : "", C.pay >= 0 ? r[C.pay] : "", C.ref >= 0 ? r[C.ref] : ""].filter(function (v) { return v && !/^[—\s()-]*$/.test(String(v)); }).join(" — ");
+          var x = { type: "achat", party: String(r[C.party]).trim(), num: /لدى المحاسب|^—$/.test(num) ? "" : num, date: ymdOf(r[C.date]), ht: E.num(r[C.ht]), rate: C.rate >= 0 ? (parseInt(String(r[C.rate] == null ? "19" : r[C.rate]).replace(/0\.(\d+)/, function (m, d) { return String(Math.round(+m * 100)); }), 10) || 0) : 19, tva: E.num(r[C.tva]), timbre: C.tb >= 0 ? E.num(r[C.tb]) : 0, ttc: ttc,
+            payref: pay, note: note + (/لدى المحاسب/.test(num) ? (note ? " — " : "") + "الفاتورة لدى المحاسب" : ""), livre: C.liv >= 0 ? (/نعم/.test(String(r[C.liv] || "")) ? 1 : 0) : 1, recu: /لم تُستلم|لم تستلم|غير مستلمة/.test(note) ? 0 : 1, acc: /mesnoua|naftal|وقود/i.test(String(r[C.party])) ? "607" : "602", mode: /نقد|سحب/.test(pay) ? "53" : "512", src: "excel", at: Date.now() };
+          if (!x.ht && x.ttc) { x.ht = Math.round((x.ttc - x.timbre) / (1 + x.rate / 100) * 100) / 100; x.tva = Math.round((x.ttc - x.timbre - x.ht) * 100) / 100; }
+          x.paid = pay ? 1 : 0; var pd = C.pdate >= 0 ? ymdOf(r[C.pdate]) : ""; if (pd) x.pdate = pd;
+          add(x);
+        });
+      });
+      // 2) الفواتير غير المستلمة (موردون دُفعوا بدون فاتورة)
+      wb.SheetNames.filter(function (n) { return /غير مستلمة/.test(n); }).forEach(function (n) {
+        var rows = grid(X, wb.Sheets[n]), hi = headAt(rows, [/المورد/, /المبلغ/]); if (hi < 0) return;
+        var H = rows[hi].map(String), col = function (re) { return H.findIndex(function (h) { return re.test(h); }); }, cP = col(/المورد/), cD = col(/التاريخ/), cR = col(/الشيك|المرجع/), cA = col(/المبلغ/), cN = col(/ملاحظة/);
+        rows.slice(hi + 1).forEach(function (r) { var a = r && E.num(r[cA]); if (!a || !r[cP] || /المجموع/.test(String(r[cP]))) return;
+          add({ type: "achat", party: String(r[cP]).trim(), num: "", date: ymdOf(r[cD]), ttc: a, ht: 0, tva: 0, rate: 19, timbre: 0, recu: 0, livre: 0, paid: 1, payref: String(r[cR] || ""), pdate: ymdOf(r[cD]), note: "فاتورة لم تُستلم بعد" + (cN >= 0 && r[cN] ? " — " + r[cN] : ""), acc: "602", mode: "512", src: "excel", at: Date.now() }); });
+      });
+      // 3) المداخيل (رقم الأعمال)
+      wb.SheetNames.filter(function (n) { return /للمحاسب.*المداخيل/.test(n); }).forEach(function (n) {
+        var rows = grid(X, wb.Sheets[n]), hi = headAt(rows, [/الجهة الدافعة/, /TTC/]); if (hi < 0) return;
+        var H = rows[hi].map(String), col = function (re) { return H.findIndex(function (h) { return re.test(h); }); }, C = { p: col(/الجهة الدافعة/), d: col(/^التاريخ/), m: col(/الصفقة/), s: col(/الوضعية/), r: col(/نسبة/), ht: col(/^HT/), tva: col(/^TVA/), ttc: col(/TTC/), n: col(/ملاحظة/), b: col(/^البنك/) };
+        var stop = false; rows.slice(hi + 1).forEach(function (r) { if (stop || !r) return; if (r.some(function (c) { return /تمويل/.test(String(c || "")) && /المسير/.test(String(c || "")); }) && !E.num(r[C.ttc])) { stop = true; return; } var t = E.num(r[C.ttc]); if (!t || !r[C.p] || /المجموع/.test(String(r[C.p]))) return;
+          add({ type: "vente", party: String(r[C.p]).trim(), num: String(r[C.s] || ""), date: ymdOf(r[C.d]), ht: E.num(r[C.ht]), tva: E.num(r[C.tva]), ttc: t, rate: parseInt(String(r[C.r] || "19"), 10) || 19, timbre: 0, recu: 1, livre: 1, paid: 1, pdate: ymdOf(r[C.d]), payref: String(r[C.b] || ""), proj: String(r[C.m] || ""), note: String(r[C.n] || ""), acc: "704", mode: "512", src: "excel", at: Date.now() }); });
+      });
+      if (!out.length) { $("acMsg").textContent = "لا جديد: كل الأسطر موجودة (" + skip + ")."; return; }
+      var na = out.filter(function (x) { return x.type === "achat"; }).length, nv = out.length - na;
+      if (!confirm("استيراد " + na + " فاتورة شراء" + (nv ? " و" + nv + " مدخول" : "") + (skip ? " (وتجاهل " + skip + " موجودة)" : "") + "؟")) { $("acMsg").textContent = ""; return; }
+      $("acMsg").textContent = "⏳ أحفظ " + out.length + " سطرا…";
+      return Promise.all(out.map(function (x) { var id = E.uid(); return db.put("/invoices/" + id, x).then(function () { x.id = id; INV[id] = x; }); }))
+        .then(function () { $("acMsg").textContent = "✓ استوردت " + na + " فاتورة" + (nv ? " و" + nv + " مدخول" : "") + "."; if (window.renderAll) renderAll(); else render(); });
+    }).catch(function (e) { $("acMsg").textContent = "⚠️ " + e.message; });
+  }
+  window.ACCT_IMPORT = importBuf;
 
   // ───── ملف المحاسب (Excel) ─────
   $("acExport").onclick = function () {
