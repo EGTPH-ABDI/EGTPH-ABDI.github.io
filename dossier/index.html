@@ -975,6 +975,7 @@ async function savePiece(){if(viewer()){toast("حساب العرض فقط");retu
   const v=old?(old.v||1)+(ED.pages.length?1:0):1;
   const rec=Object.assign({},old||{id,cat,ord:Date.now()%100000,layout:"single"},{fr:$("#eFr").value.trim()||(old&&old.fr)||CATS[cat][1],ar:$("#eAr").value.trim()||(old&&old.ar)||CATS[cat][0],title:$("#eTitle").value.trim(),
     date:$("#eDate").value,fin:$("#eFin").value,bank:$("#eBank").value.trim(),duplex:$("#eDup").checked,v,t:Date.now(),by:"app"});
+  if(ED.pages.length)rec.gv=PRINT_V;
   const yr=+$("#eYear").value;if(yr)rec.year=yr;const ca=+$("#eCa").value;if(ca)rec.ca=ca;
   if(String(cat).startsWith("abe")){rec.proj_ar=$("#eTitle").value.trim();rec.title=rec.proj_ar;rec.owner_ar=$("#eOwA").value.trim();rec.owner_fr=$("#eOwF").value.trim();rec.proj_fr=$("#ePrF").value.trim();rec.amount=+$("#eAmt").value||0;rec.contract=$("#eCtr").value.trim();
     const dl=$("#eDel").value.trim();rec.delay_ar=dl;rec.delay_fr=dl.replace(/يوما|يوم/,"jours").replace(/أشهر|اشهر|شهرا|شهر/,"mois");rec.refYear=$("#eRY").value.trim();const pp=parsePipes($("#ePip").value);if(pp.length){rec.pipes=pp;rec.length=pp.reduce((a,x)=>a+x.len,0);rec.pipesAuto=false;}else{delete rec.pipes;delete rec.length;}
@@ -999,6 +1000,24 @@ async function delPiece(id){if(!confirm("حذف هذه الوثيقة من ال�
 
 /* ====================== démarrage ====================== */
 window.EGTPHDossier={S,buildPlan,defaultOpts,generate,itemFaces,drawSep,drawCover,loadAll,genPages,analyzeCDC};
+/* ترقية نسخ الطباعة القديمة مرة واحدة (في الخلفية): تُعاد من الصورة الأصلية بالتحسين الجديد؛ الأصل لا يُلمس */
+const PRINT_V=2;
+async function upgradePrints(){
+  if(viewer())return;
+  const todo=Object.values(S.pieces||{}).filter(r=>r&&r.id&&Array.isArray(r.pages)&&r.pages.length&&(r.gv||1)<PRINT_V);
+  let n=0;
+  for(const r of todo){
+    try{
+      for(const ref of r.pages){
+        const im=await loadImg(await dossierPage(ref)),cv=document.createElement("canvas");cv.width=im.naturalWidth;cv.height=im.naturalHeight;cv.getContext("2d").drawImage(im,0,0);
+        const g=await whitenedPrint(cv);await fput(baseConf(ref.b||0),D+"/pages/"+ref.k+"_g",g);await cset("d:"+ref.k+"_g",g);
+        await new Promise(z=>setTimeout(z,30));
+      }
+      await fput(DOSSIER,D+"/pieces/"+r.id+"/gv",PRINT_V);r.gv=PRINT_V;n++;
+    }catch(e){console.warn("[print-upgrade]",r.id,e&&e.message);}
+  }
+  if(n)toast("حُسّنت نسخ الطباعة لـ "+n+" وثيقة");
+}
 (async function boot(){
   if(new URLSearchParams(location.search).get("embed")==="1")document.querySelector("header h1").style.display="none";
   try{
@@ -1008,6 +1027,7 @@ window.EGTPHDossier={S,buildPlan,defaultOpts,generate,itemFaces,drawSep,drawCove
     await loadAll();
     for(let i=1;i<(S.settings.bases||[]).length;i++){try{await EGTPHAuth.init({appId:"dossier_b"+i,apiKey:S.settings.bases[i].key,email:OWNER});}catch(e){}}
     render();
+    setTimeout(()=>upgradePrints().catch(()=>{}),4000);
   }catch(e){prog(false);$("#view").innerHTML=`<div class="errbox">تعذّر التحميل: ${esc(e.message)}</div><button class="b" onclick="location.reload()">إعادة المحاولة</button>`;}
 })();
 </script>
