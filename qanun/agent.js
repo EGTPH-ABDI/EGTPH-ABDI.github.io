@@ -19,7 +19,7 @@
     "body.reg #agent{display:none}body:not(.reg) nav,body:not(.reg) main{display:none}" +
     ".hb{background:#2a2a2a;color:#fff;border:0;border-radius:10px;padding:7px 10px;font:inherit;font-size:13px;cursor:pointer}" +
     ".card2{border:2px solid #111;border-radius:12px;padding:8px 10px;margin:4px 0;background:#fff}.card2 h4{margin:0 0 4px;font-size:15px}.card2 table{font-size:13px}.card2 .w{font-weight:700}" +
-    ".lt-mini{border:1px solid #999;border-radius:8px;padding:8px;background:#fafafa;font-size:13px;max-height:220px;overflow:auto}" +
+    ".lt-prev{background:#fff;border-radius:10px;overflow:hidden;margin:8px 0;max-height:420px;overflow-y:auto}.lt-sheet{width:200mm;zoom:.4;padding:10mm;box-sizing:border-box;color:#000;background:#fff}.lt-sheet .egl{width:auto}.lt-mini{border:1px solid #999;border-radius:8px;padding:8px;background:#fafafa;font-size:13px;max-height:220px;overflow:auto}" +
     "#ltDlg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;z-index:30;overflow:auto;padding:10px}#ltDlg .p{background:#fff;border-radius:14px;max-width:760px;margin:16px auto;padding:14px}" +
     "#ltDlg textarea{width:100%;min-height:260px;font:inherit;font-size:15px;line-height:1.8}.grp h4{margin:12px 0 4px;border-bottom:2px solid #111}";
   document.head.appendChild(css);
@@ -51,7 +51,7 @@
   function useStamp(o) { if (o && o.stamp != null) return !!o.stamp; try { return localStorage.getItem("qanun.stamp") === "1"; } catch (e) { return false; } }
   (function () { var b = document.createElement("button"); b.className = $("drvBtn").className; function lb() { b.textContent = useStamp() ? "✓ الختم" : "بدون ختم"; } lb(); b.title = "إضافة الختم والإمضاء للمراسلات"; b.onclick = function () { try { localStorage.setItem("qanun.stamp", useStamp() ? "0" : "1"); } catch (e) {} lb(); }; $("drvBtn").parentNode.insertBefore(b, $("drvBtn")); })();
   function letterHTML(o) {
-    var paras = String(o.body || "").split(/\n+/).map(function (t) { return t.trim(); }).filter(Boolean);
+    var paras = String(o.body || "").replace(/\s*\[\d+(?:[,،]\s*\d+)*\]/g, "").split(/\n+/).map(function (t) { return t.trim(); }).filter(Boolean);
     var sir = o.sir || "سيدي،";
     var closing = "وتقبلوا منا، " + sir.replace(/[،,]\s*$/, "") + "، فائق عبارات التقدير والاحترام.";
     return '<div class="egl" dir="rtl">' +
@@ -75,6 +75,15 @@
     '.egl-to{text-align:center;font-weight:700;font-size:16px;margin:14px 0 8px}.egl-title{text-align:center;font-weight:700;font-size:19px;text-decoration:underline;margin:6px 0 10px}' +
     '.egl-box{border:1.5px solid #000;padding:6px 10px;margin:8px 0 12px}.egl-body p{text-align:justify;margin:0 0 8px}' +
     '.egl-sign{width:45%;margin-right:auto;text-align:center;margin-top:18px}.egl-sign img{max-height:34mm;max-width:60mm;margin-top:4px}';
+  (function () { var st = document.createElement("style"); st.textContent = LCSS_INLINE().replace(/(^|\})\s*\./g, "$1.lt-sheet ."); document.head.appendChild(st); })();
+  function LCSS_INLINE() { return LCSS.replace(/@page\{[^}]*\}/, "").replace(/body\{[^}]*\}/, ""); }
+  function wordLetter(o) {
+    var css = LCSS.replace(/@page\{[^}]*\}/, "@page{size:21cm 29.7cm;margin:1.4cm 1.6cm}").replace(/\.egl\{width:178mm;/, ".egl{");
+    var html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="ar" dir="rtl"><head><meta charset="utf-8"><style>' + css + '</style></head><body dir="rtl">' + letterHTML(o) + "</body></html>";
+    var b = new Blob(["\ufeff" + html], { type: "application/msword" }), a = document.createElement("a");
+    a.href = URL.createObjectURL(b); a.download = (o.num || "مراسلة").replace(/\//g, "-") + " — " + String(o.subject || "").slice(0, 40) + ".doc"; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
   function printLetter(o) {
     var w = window.open("", "_blank");
     if (!w) { alert("اسمح بالنوافذ المنبثقة للطباعة"); return; }
@@ -158,8 +167,8 @@
         return nextNum().then(function (n) { o.num = n; var id = E.uid(); step("💾 أحفظ المراسلة " + n + (E.drive.ready() ? " في Drive…" : "…")); return saveOut(id, o).then(function () {
           if (letter && L[letter.id]) { var x = Object.assign({}, L[letter.id]); delete x.id; x.replies = (x.replies || []).concat([id]); db.put("/letters/" + letter.id, x).then(function () { x.id = letter.id; L[letter.id] = x; }); }
           return { html: '<div class="card2"><h4>📄 المراسلة الصادرة رقم ' + esc(o.num) + " — " + esc(ymd(o.date)) + "</h4><div><b>إلى:</b> " + esc(o.to || "") + "</div><div><b>الموضوع:</b> " + esc(o.subject || "") + "</div>" + (o.proj ? "<div><b>المشروع:</b> " + esc(o.proj) + "</div>" : "") +
-            '<div class="lt-mini">' + esc(o.body || "").replace(/\n/g, "<br>") + "</div><div class=\"muted\">📁 " + esc(o.commune || o.proj || "عام") + (o.link ? ' — <a href="' + esc(o.link) + '" target="_blank">PDF في Drive ↗</a>' : "") + "</div></div>",
-            sources: r.sources, provider: r.provider, acts: [{ t: "🖨️ طباعة / PDF", a: "print", arg: id }, { t: "✏️ تعديل", a: "edit", arg: id }] };
+            '<div class="lt-prev"><div class="lt-sheet">' + letterHTML(o) + "</div></div><div class=\"muted\">📁 " + esc(o.commune || o.proj || "عام") + (o.link ? ' — <a href="' + esc(o.link) + '" target="_blank">PDF في Drive ↗</a>' : "") + "</div></div>",
+            sources: r.sources, provider: r.provider, acts: [{ t: "📄 PDF", a: "print", arg: id }, { t: "📝 Word", a: "word", arg: id }, { t: "✏️ تعديل", a: "edit", arg: id }] };
         }); });
       });
   }
@@ -210,6 +219,7 @@
   }
   function onAction(a, arg) {
     if (a === "print" && OUT[arg]) return printLetter(OUT[arg]);
+    if (a === "word" && OUT[arg]) return wordLetter(OUT[arg]);
     if (a === "edit" && OUT[arg]) return editOut(arg);
     if (a === "analyse" && L[arg]) { var x = L[arg]; lastLetter = arg; return chat.ask("أعطني التحليل القانوني الكامل لرسالة " + (x.from || "") + " رقم " + (x.num || "") + " المؤرخة في " + ymd(x.date) + " (الموضوع: " + (x.subject || "") + "): التكييف، المواد المنطبقة، حقوقنا، الآجال.\n\nالنص:\n" + String(x.text || "").slice(0, 6000)); }
     if (a === "reply" && L[arg]) { lastLetter = arg; return chat.ask("حرّر الرد على رسالة " + (L[arg].from || "") + " رقم " + (L[arg].num || "") + " — الموضوع: " + (L[arg].subject || "")); }
