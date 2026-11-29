@@ -114,12 +114,54 @@
         var stop = false; rows.slice(hi + 1).forEach(function (r) { if (stop || !r) return; if (r.some(function (c) { return /تمويل/.test(String(c || "")) && /المسير/.test(String(c || "")); }) && !E.num(r[C.ttc])) { stop = true; return; } var t = E.num(r[C.ttc]); if (!t || !r[C.p] || /المجموع/.test(String(r[C.p]))) return;
           add({ type: "vente", party: String(r[C.p]).trim(), num: String(r[C.s] || ""), date: ymdOf(r[C.d]), ht: E.num(r[C.ht]), tva: E.num(r[C.tva]), ttc: t, rate: parseInt(String(r[C.r] || "19"), 10) || 19, timbre: 0, recu: 1, livre: 1, paid: 1, pdate: ymdOf(r[C.d]), payref: String(r[C.b] || ""), proj: String(r[C.m] || ""), note: String(r[C.n] || ""), acc: "704", mode: "512", src: "excel", at: Date.now() }); });
       });
-      if (!out.length) { $("acMsg").textContent = "لا جديد: كل الأسطر موجودة (" + skip + ")."; return; }
+      // 4) كشوف البنك المبررة (AGB / BNA) → عمليات البنك
+      var OPS = [], CPT = {}, bk = window.BANK && BANK.data;
+      function natCat(nat, lib, cr) { var t = (nat + " " + lib).toLowerCase();
+        if (cr) return /تمويل|apport|versement/.test(t) ? "in_apport" : /كفالة|caution/.test(t) ? "in_autre" : /benzamia/.test(t) ? "in_benzamia" : /bdl|rcom/.test(t) ? "in_bdl" : "in_marche";
+        if (/عمول|commission|frais|tva sur|extrait|perception/.test(t)) return "out_frais";
+        if (/وقود|mesnoua/.test(t)) return "out_sans_tva";
+        if (/cnas|casnos|cacobat/.test(t)) return "out_cotis";
+        if (/caash|تأمين/.test(t)) return "out_assur";
+        if (/جمارك|ضرائب|quittance|g50|impot/.test(t)) return "out_impots";
+        if (/credoc|remdoc|استيراد/.test(t)) return "out_import";
+        if (/سحب|retrait/.test(t)) return "out_retrait";
+        if (/شخصي|المسير/.test(t)) return "out_perso";
+        if (/guelmam|المحاسب/.test(t)) return "out_compta";
+        if (/وسيط/.test(t)) return "out_intermed";
+        if (/غير معروف|للتحديد|؟/.test(t)) return "";
+        return "out_facture"; }
+      if (bk) wb.SheetNames.forEach(function (n) {
+        var m = n.match(/^(AGB|BNA)\s*[-—]\s*(الكشف المبرر|01-01)/); if (!m) return;
+        var bank = m[1], rows = grid(X, wb.Sheets[n]), hi = headAt(rows, [/البيان/, /رقم/]); if (hi < 0) return;
+        var H = rows[hi].map(function (c) { return String(c || ""); }), col = function (re) { return H.findIndex(function (h) { return re.test(h); }); };
+        var C = { d: col(/^تاريخ العملية|^التاريخ$/), ref: col(/المرجع/), lib: col(/البيان/), de: col(/^مدين \(دج\)/), cr: col(/^دائن/), sg: col(/مدين \(\+\)/), bal: col(/الرصيد/), nat: col(/طبيعة|نوع العملية/), who: col(/المستفيد/), doc: col(/المستند|التبرير/), st: col(/الحالة/) };
+        if (!CPT[bank]) { var ex = Object.keys(bk.comptes).find(function (k) { return bk.comptes[k].bank === bank && bk.comptes[k].type === "com"; }); CPT[bank] = { id: ex || E.uid(), isNew: !ex, last: null }; }
+        var cp = CPT[bank];
+        rows.slice(hi + 1).forEach(function (r) {
+          if (!r || typeof r[0] !== "number") return; var date = ymdOf(r[C.d]); if (!date) return;
+          var de = 0, cr = 0; if (C.sg >= 0) { var v = E.num(r[C.sg]); if (v >= 0) de = v; else cr = -v; } else { de = E.num(r[C.de]); cr = E.num(r[C.cr]); }
+          if (!de && !cr) return;
+          var lib = String(r[C.lib] || "").trim(), ref = C.ref >= 0 && r[C.ref] && r[C.ref] !== "—" ? String(r[C.ref]).trim() : "", nat = String(r[C.nat] || ""), who = String(r[C.who] || ""), doc = String(r[C.doc] || ""), st = C.st >= 0 ? String(r[C.st] || "") : (/للتحديد/.test(doc) ? "للتحديد" : "مبررة");
+          var o = { compte: cp.id, date: date, ref: ref, lib: lib, debit: Math.round(de * 100), credit: Math.round(cr * 100), cat: natCat(nat, lib + " " + who, cr > 0), facture: /مبرر/.test(st) && /فاتورة/.test(doc) ? doc : "", marche: cr > 0 && /وضعية|صفقة/.test(nat + doc) ? doc : "", note: [who && who !== "؟" ? who : "", nat, /مبرر/.test(st) ? doc : (st + (doc ? " — " + doc : ""))].filter(Boolean).join(" — "), cheque: "", src: "excel" };
+          if (!/مبرر/.test(st)) { o.facture = ""; if (o.cat !== "out_frais") o.note = ""; o.todo = (st || "للتحديد") + (who ? " — " + who : "") + (doc ? " — " + doc : ""); }
+          var dupe = Object.keys(bk.ops).some(function (k) { var x = bk.ops[k]; return x.compte === o.compte && x.date === o.date && (+x.debit || 0) === o.debit && (+x.credit || 0) === o.credit && (x.ref || "") === o.ref && (x.lib || "") === o.lib; }) || OPS.some(function (x) { return x.compte === o.compte && x.date === o.date && x.debit === o.debit && x.credit === o.credit && x.ref === o.ref && x.lib === o.lib; });
+          if (dupe) skip++; else OPS.push(o);
+          var bal = C.bal >= 0 ? E.num(r[C.bal]) : 0; if (bal && /الكشف المبرر/.test(n) && (!cp.last || date >= cp.last.date)) cp.last = { date: date, solde: Math.round(bal * 100) };
+        });
+      });
+      if (!out.length && !OPS.length) { $("acMsg").textContent = "لا جديد: كل الأسطر موجودة (" + skip + ")."; return; }
       var na = out.filter(function (x) { return x.type === "achat"; }).length, nv = out.length - na;
-      if (!confirm("استيراد " + na + " فاتورة شراء" + (nv ? " و" + nv + " مدخول" : "") + (skip ? " (وتجاهل " + skip + " موجودة)" : "") + "؟")) { $("acMsg").textContent = ""; return; }
+      if (!confirm("استيراد " + na + " فاتورة شراء" + (nv ? " و" + nv + " مدخول" : "") + (OPS.length ? " و" + OPS.length + " عملية بنكية" : "") + (skip ? " (وتجاهل " + skip + " موجودة)" : "") + "؟")) { $("acMsg").textContent = ""; return; }
       $("acMsg").textContent = "⏳ أحفظ " + out.length + " سطرا…";
       return Promise.all(out.map(function (x) { var id = E.uid(); return db.put("/invoices/" + id, x).then(function () { x.id = id; INV[id] = x; }); }))
-        .then(function () { $("acMsg").textContent = "✓ استوردت " + na + " فاتورة" + (nv ? " و" + nv + " مدخول" : "") + "."; if (window.renderAll) renderAll(); else render(); });
+        .then(function () {
+          var P = [];
+          Object.keys(CPT).forEach(function (b) { var cp = CPT[b], c = bk.comptes[cp.id] ? Object.assign({}, bk.comptes[cp.id]) : { bank: b, type: "com", agence: b === "AGB" ? "Chlef" : "", last4: "" }; delete c.id;
+            if (cp.last && (!c.date0 || c.date0 <= cp.last.date)) { c.solde0 = cp.last.solde; c.date0 = cp.last.date; }
+            if (cp.isNew || cp.last) P.push(db.put("/comptes/" + cp.id, c).then(function () { bk.comptes[cp.id] = c; })); });
+          OPS.forEach(function (o) { var id = E.uid(); P.push(db.put("/operations/" + id, o).then(function () { bk.ops[id] = o; })); });
+          return Promise.all(P);
+        }).then(function () { $("acMsg").textContent = "✓ استوردت " + na + " فاتورة" + (nv ? " و" + nv + " مدخول" : "") + (OPS.length ? " و" + OPS.length + " عملية بنكية" : "") + "."; if (window.renderAll) renderAll(); else render(); if (window.BANK) BANK.render(); });
     }).catch(function (e) { $("acMsg").textContent = "⚠️ " + e.message; });
   }
   window.ACCT_IMPORT = importBuf;
