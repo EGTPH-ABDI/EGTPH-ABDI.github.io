@@ -34,6 +34,11 @@
     const A=await aiLib();if(!A||!A.ready())return null;
     if(opts.logger)try{opts.logger({status:"recognizing text",progress:0.15});}catch(e){}
     const r=await A.ocr(src,{hint:opts.hint,private:true}); // الحماية في كل البرامج: Cloudflare وحده
+    if(r&&r.needThird&&r.poor&&A.enhance){ // صورة رديئة: تحسينها ثم إعادة القراءة
+      try{const e=await A.enhance(src);const r2=await A.ocr(e,{hint:opts.hint,private:true});
+        if(r2&&r2.text&&!r2.needThird){r2.check="بعد تحسين الصورة: "+(r2.check||"");Object.assign(r,r2);r.warn=!!r2.warn;r.needThird=false;}else if(r2&&r2.text){r.alt2=r2.text;}
+      }catch(e){}
+    }
     if(r&&r.needThird){ // القراءتان مختلفتان: القارئ الثالث = المحرك المحلي (الصورة لا تخرج من الهاتف)
       try{
         const loc=await recognize(src,opts.lang||"ara+fra",Object.assign({},opts,{ai:false,logger:null}));

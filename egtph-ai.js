@@ -45,6 +45,20 @@
     while(u.length>5e6&&q>0.5){q-=0.12;u=c.toDataURL("image/jpeg",q);}
     return {mime:"image/jpeg",data:u.slice(u.indexOf(",")+1)};
   }
+  // تحسين صورة رديئة: رمادي، تكبير، إزالة الظل (قسمة على الخلفية)، تمديد التباين 1%-99%
+  async function enhance(src){
+    const j=await toJpeg(src,2600);const im=await new Promise((res,rej)=>{const x=new Image();x.onload=()=>res(x);x.onerror=rej;x.src="data:image/jpeg;base64,"+j.data;});
+    let w=im.width,h=im.height;const k=Math.max(1,2200/Math.max(w,h));w=Math.round(w*k);h=Math.round(h*k);
+    const c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d");x.imageSmoothingQuality="high";x.drawImage(im,0,0,w,h);
+    const sw=Math.max(1,Math.round(w/24)),sh=Math.max(1,Math.round(h/24)),b=document.createElement("canvas");b.width=sw;b.height=sh;
+    const bx=b.getContext("2d");bx.filter="blur(1px)";bx.drawImage(c,0,0,sw,sh);
+    const B=document.createElement("canvas");B.width=w;B.height=h;const Bx=B.getContext("2d");Bx.imageSmoothingQuality="high";Bx.drawImage(b,0,0,w,h);
+    const d=x.getImageData(0,0,w,h),bg=Bx.getImageData(0,0,w,h).data,p=d.data,g=new Uint8ClampedArray(w*h),hist=new Uint32Array(256);
+    for(let i=0,j=0;i<p.length;i+=4,j++){const v=.299*p[i]+.587*p[i+1]+.114*p[i+2],bv=Math.max(1,.299*bg[i]+.587*bg[i+1]+.114*bg[i+2]);const n=Math.min(255,v*255/bv);g[j]=n;hist[n|0]++;}
+    let lo=0,hi=255,acc=0;const cut=w*h*.01;for(;lo<255&&(acc+=hist[lo])<cut;lo++);acc=0;for(;hi>0&&(acc+=hist[hi])<cut;hi--);const sc=255/Math.max(1,hi-lo);
+    for(let i=0,j=0;i<p.length;i+=4,j++){const v=Math.max(0,Math.min(255,(g[j]-lo)*sc));p[i]=p[i+1]=p[i+2]=v;}
+    x.putImageData(d,0,0);return c;
+  }
   async function call(path,body,ms){
     const t=await token();if(!t)throw new Error("auth");
     const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms||120000);
@@ -66,5 +80,5 @@
     if(opts.image)body.image=await toJpeg(opts.image,opts.maxL);
     return call("/ai",body,opts.timeout||120000);
   }
-  window.EGTPHAI={ready,ocr,ask,toJpeg,api:API};
+  window.EGTPHAI={ready,ocr,ask,toJpeg,enhance,api:API};
 })();
