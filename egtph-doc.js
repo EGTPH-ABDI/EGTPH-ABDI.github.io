@@ -214,7 +214,7 @@ function whiten(g, { block = 24, lowPct = 0.02 } = {}) {
     const b = sm[y0 * bw + x0] * (1 - ax) * (1 - ay) + sm[y0 * bw + x0 + 1] * ax * (1 - ay) + sm[(y0 + 1) * bw + x0] * (1 - ax) * ay + sm[(y0 + 1) * bw + x0 + 1] * ax * ay;
     tmp[y * w + x] = Math.min(1, d[y * w + x] / Math.max(1, b));
   }
-  const sorted = Float32Array.from(tmp).sort(), lo = sorted[Math.floor(sorted.length * lowPct)];
+  const sorted = Float32Array.from(tmp).sort(), lo = Math.min(0.6, sorted[Math.floor(sorted.length * lowPct)]); // صفحة قليلة الكتابة: لا تسودّ
   for (let i = 0; i < tmp.length; i++) { let v = (tmp[i] - lo) / (0.92 - lo); v = Math.max(0, Math.min(1, v)); out[i] = Math.round(255 * Math.pow(v, 1.4)); }
   return { w, h, d: out };
 }
