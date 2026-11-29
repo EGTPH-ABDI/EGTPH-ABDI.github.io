@@ -155,7 +155,24 @@
       fd.append("file", blob);
       return req("POST", "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink", fd).then(function (f) { return { id: f.id, link: f.webViewLink }; });
     }
-    return { connect: connect, token: token, linked: linked, folder: folder, upload: upload, ready: function () { return !!saved(); } };
+    // ملف نصي ثابت الاسم داخل مجلد: إنشاء أو تحديث (للربط مع Claude)
+    function saveText(name, folderId, text, mime) {
+      mime = mime || "text/plain";
+      var q = "name='" + name.replace(/'/g, "\\'") + "' and trashed=false and '" + folderId + "' in parents";
+      return req("GET", "https://www.googleapis.com/drive/v3/files?fields=files(id)&q=" + encodeURIComponent(q)).then(function (d) {
+        var blob = new Blob([text], { type: mime + ";charset=utf-8" });
+        if (d.files && d.files.length) return req("PATCH", "https://www.googleapis.com/upload/drive/v3/files/" + d.files[0].id + "?uploadType=media&fields=id", blob, { "Content-Type": mime + ";charset=utf-8" });
+        return upload(blob, name, folderId);
+      }).then(function (f) { return f.id; });
+    }
+    function findText(name, folderId) {
+      var q = "name='" + name.replace(/'/g, "\\'") + "' and trashed=false and '" + folderId + "' in parents";
+      return req("GET", "https://www.googleapis.com/drive/v3/files?fields=files(id)&q=" + encodeURIComponent(q)).then(function (d) {
+        if (!d.files || !d.files.length) return null;
+        return token().then(function (t) { return fetch("https://www.googleapis.com/drive/v3/files/" + d.files[0].id + "?alt=media", { headers: { Authorization: "Bearer " + t } }); }).then(function (r) { return r.ok ? r.text() : null; });
+      });
+    }
+    return { connect: connect, token: token, linked: linked, folder: folder, upload: upload, saveText: saveText, findText: findText, ready: function () { return !!saved(); } };
   })();
   // اسم موحد: «التاريخ — الطرف — الوثيقة — المبلغ»
   function docName(date, party, what, amount, ext) {

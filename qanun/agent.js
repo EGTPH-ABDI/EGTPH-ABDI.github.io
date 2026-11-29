@@ -230,7 +230,47 @@
       "\nالمراسلات الصادرة (" + O.length + "):\n" + O.slice(0, 40).map(function (x) { return "- رقم " + x.num + " | " + x.date + " | إلى " + (x.to || "") + " | " + (x.subject || "") + " | ملف: " + (x.commune || x.proj || ""); }).join("\n");
   }
 
-  window.QANUN = { letterHTML: letterHTML, printLetter: printLetter, LCSS: LCSS };
+  // ───── الربط مع Claude عبر Drive ─────
+  var SUMN = "EGTPH — ملخص البرنامج (المراسلات).md", INBN = "EGTPH — وارد من Claude (المراسلات).json", bT = null;
+  var TPL = { "اقرأني": "يقرؤه برنامج المستشار القانوني EGTPH عند فتحه. أضف في items كل مراسلة صادرة حرّرتها مع Claude بمعرّف id فريد، فتدخل سجل الصادر برقمها وتاريخها، ويضبط البرنامج الترقيم بعدها. لا تحذف العناصر القديمة.",
+    "مثال": { id: "q-2026-11-28-012", type: "sortie", num: "012/2026", date: "2026-11-28", to: "إلى السيد رئيس المجلس الشعبي البلدي لبلدية وادي سلي", title: "طلب تمديد آجال الإنجاز", subject: "", ref: "", proj: "", commune: "بلدية وادي سلي", sir: "سيدي الرئيس،", body: "فقرات المتن، فقرة في كل سطر" }, items: [] };
+  function bFolder() { return E.drive.folder(ROOT).then(function (r) { return E.drive.folder(String(new Date().getFullYear()), r); }); }
+  function bSummary() {
+    if (!E.drive.ready()) return Promise.resolve();
+    var A = Object.keys(L).map(function (k) { return L[k]; }), O = Object.keys(OUT).map(function (k) { return OUT[k]; }).sort(function (a, b) { return String(a.num).localeCompare(String(b.num)); });
+    var md = "# ملخص برنامج المراسلات EGTPH — " + new Date().getFullYear() + "\n\n> يكتبه البرنامج وحده (آخر تحديث: " + new Date().toLocaleString("fr-DZ") + "). لإضافة مراسلة صادرة اكتب في «" + INBN + "».\n\n## المراسلات الصادرة (" + O.length + ")\n" +
+      O.map(function (x) { return "- **" + x.num + "** | " + d2(x.date) + " | " + (x.to || "") + " | " + (x.title || x.subject || "") + " | ملف: " + (x.commune || x.proj || "عام") + (x.link ? " | " + x.link : ""); }).join("\n") +
+      "\n\n## المراسلات الواردة (" + A.length + ")\n" + A.map(function (x) { return "- " + (x.from || "") + " | رقم " + (x.num || "") + " | " + d2(x.date) + " | " + (x.kind || "") + " | " + (x.subject || "") + " | آخر أجل " + (x.deadline ? d2(x.deadline) : "—") + " | " + (x.status === "done" ? "تم الرد" : "بانتظار الرد"); }).join("\n") + "\n";
+    return bFolder().then(function (f) { return E.drive.saveText(SUMN, f, md, "text/markdown"); }).catch(function () {});
+  }
+  function bInbox() {
+    if (!E.drive.ready()) return Promise.resolve();
+    var fid;
+    return bFolder().then(function (f) { fid = f; return E.drive.findText(INBN, f); }).then(function (txt) {
+      if (txt == null) return E.drive.saveText(INBN, fid, JSON.stringify(TPL, null, 2), "application/json");
+      var d; try { d = JSON.parse(txt); } catch (e) { return; }
+      var items = ((d && d.items) || []).filter(function (it) { return it && it.id && it.type === "sortie" && it.num; });
+      return db.get("/settings/claudeDone").then(function (done) {
+        done = done || {}; var key = function (it) { return String(it.id).replace(/[.#$\[\]\/]/g, "_"); };
+        var todo = items.filter(function (it) { return !done[key(it)]; }), ok = 0, p = Promise.resolve();
+        todo.forEach(function (it) { p = p.then(function () {
+          var exists = Object.keys(OUT).some(function (k) { return OUT[k].num === it.num; });
+          var o = { num: it.num, date: it.date || today(), to: it.to || "", title: it.title || "", subject: it.subject || "", ref: it.ref || "", proj: it.proj || "", commune: it.commune || "", sir: it.sir || "سيدي،", body: it.body || "", src: "claude" };
+          return (exists ? Promise.resolve() : saveOut(E.uid(), o).then(function () { ok++; })).then(function () { return db.put("/settings/claudeDone/" + key(it), Date.now()); });
+        }).catch(function () {}); });
+        return p.then(function () {
+          // الترقيم يستمر بعد أكبر رقم مسجل هذه السنة
+          var y = new Date().getFullYear(), mx = 0; Object.keys(OUT).forEach(function (k) { var m = String(OUT[k].num || "").match(/^(\d+)\/(\d{4})$/); if (m && +m[2] === y) mx = Math.max(mx, +m[1]); });
+          return db.get("/settings/numero").then(function (s) { if (!s || s.y !== y || s.last < mx) return db.put("/settings/numero", { y: y, last: mx }); });
+        }).then(function () { if (ok && chat) chat.say('<div class="card2"><h4>✓ أضفت ' + ok + " مراسلة صادرة من محادثاتك مع Claude إلى السجل</h4></div>"); });
+      });
+    }).catch(function () {});
+  }
+  var _put = db.put; db.put = function () { var r = _put.apply(db, arguments); clearTimeout(bT); bT = setTimeout(bSummary, 15000); return r; };
+  setTimeout(function () { bInbox().then(bSummary); }, 5000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) bInbox(); });
+
+  window.QANUN = { letterHTML: letterHTML, printLetter: printLetter, LCSS: LCSS, bInbox: bInbox, bSummary: bSummary };
   var chat = null;
   var wait = setInterval(function () {
     if (typeof L === "undefined" || !db || !db.bases) return;

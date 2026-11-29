@@ -341,12 +341,12 @@ document.querySelectorAll("nav button").forEach(function(b){b.onclick=function()
   if(b.dataset.t==="chat"&&!chatMounted){chatMounted=true;E.chat($("chatBox"),{mode:"compta",key:"compta",context:comptaContext,db:db,title:"🧾 المستشار المحاسبي والجبائي",intro:"اسأل عن الرسم، الطابع، G50، الأجور، الاشتراكات، القيود…",examples:["كم الرسم على فاتورة أشغال تطهير مبلغها 2.000.000,00 دج خارج الرسم؟","متى أصرّح بـ G50 وما غرامة التأخير؟","كيف أسجل محاسبيا شراء شاحنة بالتقسيط؟"]})}
   renderAll();
 }});
-function comptaContext(){
+function comptaContext(full){
   var L=list(),out=[],ty={vente:"مبيعات",achat:"مشتريات"};
   out.push("التاريخ: "+new Date().toISOString().slice(0,10));
   var np=L.filter(function(x){return x.paid!=1});
   out.push("الفواتير: "+L.length+" ("+L.filter(function(x){return x.type==="vente"}).length+" مبيعات، "+L.filter(function(x){return x.type==="achat"}).length+" مشتريات)، غير مدفوعة: "+np.length);
-  L.slice(0,120).forEach(function(x){out.push("- "+ty[x.type]+" | "+(x.party||"")+" | رقم "+(x.num||"—")+" | "+(x.date||"")+" | خ.ر "+m(x.ht)+" | رسم "+m(x.tva)+" | TTC "+m(x.ttc)+" | "+(x.paid==1?"مدفوعة "+(x.payref||x.pdate||""):"غير مدفوعة")+(x.type==="achat"?(x.recu===0||x.recu==="0"?" | لم تُستلم بعد":(x.livre==1?" | مسلّمة للمحاسب":" | مستلمة غير مسلّمة للمحاسب")):"")+(x.proj?" | "+x.proj:""))});
+  (full?L:L.slice(0,120)).forEach(function(x){out.push("- "+ty[x.type]+" | "+(x.party||"")+" | رقم "+(x.num||"—")+" | "+(x.date||"")+" | خ.ر "+m(x.ht)+" | رسم "+m(x.tva)+" | TTC "+m(x.ttc)+" | "+(x.paid==1?"مدفوعة "+(x.payref||x.pdate||""):"غير مدفوعة")+(x.type==="achat"?(x.recu===0||x.recu==="0"?" | لم تُستلم بعد":(x.livre==1?" | مسلّمة للمحاسب":" | مستلمة غير مسلّمة للمحاسب")):"")+(x.proj?" | "+x.proj:""))});
   if(window.BANK){var B=BANK.data,c2=function(c){return E.money((+c||0)/100)};
     Object.keys(B.comptes).forEach(function(k){var a=B.comptes[k],b=BANK.balance(k);out.push("حساب "+a.bank+" "+(a.type==="perso"?"شخصي":"تجاري")+": الرصيد "+c2(b.solde)+" (مراجَع حتى "+b.at+")")});
     var ch=Object.keys(B.cheques).map(function(k){return B.cheques[k]});
@@ -354,16 +354,17 @@ function comptaContext(){
     ch.forEach(function(c){out.push("- "+(c.kind==="cib"?"بطاقة":"شيك")+" "+c.num+" | "+c2(c.montant)+" | تاريخ "+(c.date||"بدون")+" | المستفيد "+(c.benef||"بدون")+(c.inter?" | وسيط "+c.inter:"")+(c.fourn?" | المورد "+c.fourn:"")+" | "+(c.statut==="cashed"?"مسحوب "+(c.sortie||""):"معلق")+" | المنتظر: "+(c.attendu||"")+(c.facture?" | مربوط بفاتورة":" | بدون فاتورة مربوطة"))});
     var ops=Object.keys(B.ops).map(function(k){return B.ops[k]}),nj=ops.filter(function(o){return !BANK.justified(o)});
     out.push("العمليات البنكية المسجلة: "+ops.length+"، غير المبررة: "+nj.length);
-    nj.slice(0,30).forEach(function(o){out.push("- غير مبررة: "+o.date+" | "+(o.lib||"")+" | "+(o.debit?"خروج "+c2(o.debit):"دخول "+c2(o.credit)))});
+    (full?nj:nj.slice(0,30)).forEach(function(o){out.push("- غير مبررة: "+o.date+" | "+(o.lib||"")+" | "+(o.debit?"خروج "+c2(o.debit):"دخول "+c2(o.credit)))});
     Object.keys(B.suivis).forEach(function(k){var s=B.suivis[k];if(!s.done)out.push("متابعة مفتوحة: "+s.t)});
   }
-  return out.join("\n").slice(0,14000);
+  return full?out.join("\n"):out.join("\n").slice(0,14000);
 }
 function renderAll(){if(window.BANK)BANK.render();renderInv();renderJr();renderBal();renderTva();renderSet()}
 var now=new Date(),ym=now.toISOString().slice(0,7);$("tMonth").value=ym;$("jFrom").value=$("bFrom").value=now.getFullYear()+"-01-01";
 $("tMode").onchange=$("tMonth").oninput=renderTva;$("jFrom").onchange=$("jTo").onchange=renderJr;$("bFrom").onchange=$("bTo").onchange=renderBal;
 boot();
 </script>
-<script src="agent.js?v=20261129"></script>
+<script src="agent.js?v=20261129d"></script>
+<script src="bridge.js?v=20261129d"></script>
 </body>
 </html>
