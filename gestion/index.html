@@ -4144,30 +4144,35 @@ async function updateInvInfo(recId,field,value,cid){
   await dbP('records',rec); scheduleAutoSaveFile();
 }
 
+// قراءة فاتورة (PDF أو صورة) عبر خادم «المستشار» المحمي — المفاتيح في الخادم فقط
+function egtphLoadJS(src,test){return test()?Promise.resolve():new Promise(function(ok,ko){var x=document.createElement('script');x.src=src;x.onload=function(){ok();};x.onerror=function(){ko(new Error('تعذر تحميل '+src));};document.head.appendChild(x);});}
+async function egtphReadInvoice(file){
+  await egtphLoadJS('../egtph-ai.js',function(){return !!window.EGTPHAI;});
+  if(!EGTPHAI.ready()) throw new Error('الذكاء غير مفعّل على هذا الهاتف: افتح egtph-rh وسجّل الدخول بحساب المالك ثم أعد المحاولة');
+  var pages=[];
+  if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
+    await egtphLoadJS('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',function(){return !!window.pdfjsLib;});
+    pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    var pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+    var N=Math.min(pdf.numPages,6);
+    for(var i=1;i<=N;i++){var pg=await pdf.getPage(i),vp=pg.getViewport({scale:2}),c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;var cx=c.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:cx,viewport:vp}).promise;pages.push(c);}
+  } else pages.push(file);
+  var txt='';
+  for(var k=0;k<pages.length;k++){T('قراءة الصفحة '+(k+1)+'/'+pages.length+'...','',4000);var o=await EGTPHAI.ocr(pages[k],{hint:'facture / situation de travaux (français)'});txt+='\n--- صفحة '+(k+1)+' ---\n'+(o.text||'');}
+  if(!txt.trim()) throw new Error('لم تُقرأ أي كتابة من الملف');
+  var r=await EGTPHAI.ask('Texte lu (OCR) d\'une facture / situation :\n'+txt.slice(0,30000)+'\n\nExtrais les lignes. Retourne UNIQUEMENT ce JSON : {"header":{"type":"SITUATION ACTUELLE","num":"","date":"","paiement":"ESPECES","ref":""},"items":[{"designation":"...","qty":1,"unit":"U","unitPrice":0}]}. Nombres sans séparateur de milliers, point décimal. N\'invente aucune ligne ni aucun prix.',{json:true,system:'Tu extrais fidèlement les lignes de factures algériennes (DA). JSON strict uniquement.',max:4096});
+  if(r.data&&typeof r.data==='object') return r.data;
+  return JSON.parse(String(r.text||'').replace(/```json|```/g,'').trim());
+}
+
 async function importInvPDF(recId,cid){
   const inp=document.createElement('input');
-  inp.type='file'; inp.accept='.pdf,application/pdf';
+  inp.type='file'; inp.accept='.pdf,application/pdf,image/*';
   inp.onchange=async function(){
     const file=inp.files[0]; if(!file) return;
     T('جاري قراءة PDF...','',3000);
     try {
-      const ab=await file.arrayBuffer();
-      const bytes=new Uint8Array(ab);
-      let b64=''; const chunk=8192;
-      for(let i=0;i<bytes.length;i+=chunk) b64+=String.fromCharCode(...bytes.subarray(i,Math.min(i+chunk,bytes.length)));
-      const base64=btoa(b64);
-      const resp=await fetch('https://api.anthropic.com/v1/messages',{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({model:'claude-sonnet-4-20250514',max_tokens:2000,
-          messages:[{role:'user',content:[
-            {type:'document',source:{type:'base64',media_type:'application/pdf',data:base64}},
-            {type:'text',text:'Extract invoice items from this PDF. Return ONLY JSON: {"header":{"type":"SITUATION ACTUELLE","num":"","date":"","paiement":"ESPECES","ref":""},"items":[{"designation":"...","qty":1,"unit":"U","unitPrice":0}]}'}
-          ]}]})
-      });
-      if(!resp.ok) throw new Error('API '+resp.status);
-      const data=await resp.json();
-      const text=(data.content||[]).map(function(c){return c.text||'';}).join('');
-      const parsed=JSON.parse(text.replace(/```json|```/g,'').trim());
+      const parsed=await egtphReadInvoice(file);
       const rec2=records.find(r=>r.id===recId);
       if(parsed.header&&rec2){if(!rec2.invoiceInfo)rec2.invoiceInfo={};Object.assign(rec2.invoiceInfo,parsed.header);await dbP('records',rec2);}
       const items=Array.isArray(parsed)?parsed:(parsed.items||[]);
@@ -8988,7 +8993,7 @@ if (document.readyState === 'loading') {
   const basePrintInvoice=window.printInvoiceRecord; if(typeof basePrintInvoice==='function') window.printInvoiceRecord=function(rec,c,signs){const es=entries.filter(e=>e.recordId===rec.id&&e.type==='invoice'),count=es.filter(e=>pending(e)&&n(e.qty)>0).length;window.__egtphPendingPrintNotice=count?'<div class="pending-print">⚠ تنبيه محاسبي: يوجد '+count+' بند/بنود بسعر غير متفق عليه وغير محسوب في الإجمالي.</div>':'';try{return basePrintInvoice.apply(this,arguments);}finally{setTimeout(()=>{window.__egtphPendingPrintNotice='';},300);}};
 
   // Harden PDF import path: standard Anthropic API cannot be called here without a secret server-side integration.
-  window.importInvPDF=function(){T('استيراد PDF يحتاج خدمة خادمية مؤمّنة بمفتاح API. تم تعطيل الإرسال المباشر من المتصفح لحماية الفواتير ومنع فشل الاستيراد الصامت.','warning',6500);};
+  // استيراد PDF يمر الآن عبر خادم «المستشار» المحمي (egtphReadInvoice) — لا مفتاح في المتصفح.
 })();
 </script>
 
