@@ -55,6 +55,47 @@ async function dossierAlerts() {
   for (const id of Object.keys(alerts)) if (id.startsWith("dos_") && !want[id]) { await del(ROOT + "/alerts/" + id); delete alerts[id]; }
   console.log("تنبيهات الملف:", Object.keys(want).length);
 }
+// ── مشاريع اللوحة → برنامج الكفالات والاستلام (caution): عند الاستلام المؤقت يُضاف المشروع تلقائياً بكل معلوماته؛ وإن كان موجوداً هناك يُربط ويتزامن التاريخ في الاتجاهين
+try { await cautionSync(); } catch (e) { console.log("مزامنة الكفالات:", e.message); }
+async function cautionSync() {
+  const KEY = "AIzaSyDBUQZn_jiHWQrbiQrdZDIne2OlhdrhS7E", CB = "https://egtph-reception-default-rtdb.europe-west1.firebasedatabase.app", CP = "egtph/kafala_istilam_40cab858521b8d71856a60c0f258e483";
+  const P = (await get("egtph-apps/_projets")) || {};
+  const tok = (await (await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${KEY}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: S.email, password: S.password, returnSecureToken: true }) })).json()).idToken;
+  if (!tok) throw new Error("فشل الدخول إلى قاعدة الكفالات");
+  const cu = (path) => `${CB}/${CP}${path}.json?auth=${tok}`;
+  const C = (await (await fetch(cu(""))).json()) || {};
+  const CPj = C.projects || {}, CT = C.tombstones || {};
+  const norm = (x) => String(x || "").replace(/بلدية/g, "").replace(/[\s\u064B-\u065F]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه");
+  const key = (ref) => { const m = String(ref || "").match(/\d+/); const y = String(ref || "").match(/20\d\d/); return m ? Number(m[0]) + "/" + (y ? y[0] : "") : ""; };
+  const addYear = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ""); if (!m) return null; const y = +m[1] + 1, mo = +m[2], dim = new Date(Date.UTC(y, mo, 0)).getUTCDate(); return `${y}-${m[2]}-${String(Math.min(+m[3], dim)).padStart(2, "0")}`; };
+  let changed = 0, created = 0;
+  for (const [pid, p] of Object.entries(P)) {
+    if (!p || p.deleted || !p.ref) continue;
+    let cid = p.cid && CPj[p.cid] ? p.cid : null;
+    if (!cid && !(p.cid && CT[p.cid])) cid = Object.keys(CPj).find((id) => key(CPj[id].marketNum) && key(CPj[id].marketNum) === key(p.ref) && (!p.commune || norm(CPj[id].commune) === norm(p.commune))) || null;
+    if (!cid && p.cid && CT[p.cid]) continue; // حُذف من برنامج الكفالات بيد المسير: لا يُعاد
+    const now = Date.now();
+    if (!cid && !p.prov) continue; // لا يدخل برنامج الكفالات إلا عند الاستلام المؤقت
+    if (!cid) {
+      cid = "p_dash_" + pid;
+      if (CT[cid]) continue;
+      CPj[cid] = { id: cid, name: p.name, commune: p.commune || "", marketNum: p.ref, amount: Number(p.amount) || 0, dateProv: p.prov || "", dateFinal: p.prov ? addYear(p.prov) : "", notes: "أُضيف تلقائياً من لوحة آجال المشاريع", finallyReceived: false, guaranteeReturned: false, lastEditNote: "إضافة تلقائية من لوحة التحكم", _mod: now };
+      await fetch(cu("/projects/" + cid), { method: "PUT", body: JSON.stringify(CPj[cid]) }); created++;
+    } else {
+      const c = Object.assign({}, CPj[cid]); let ch = false;
+      if (!c.commune && p.commune) { c.commune = p.commune; ch = true; }
+      if (!Number(c.amount) && Number(p.amount)) { c.amount = Number(p.amount); ch = true; }
+      if (p.prov && p.prov !== c.dateProv && (!c.dateProv || (Number(p.updatedAt) || 0) > (Number(c._mod) || 0))) { c.dateProv = p.prov; c.dateFinal = addYear(p.prov); ch = true; }
+      if (ch) { c._mod = now; c.lastEditNote = "تحديث تلقائي من لوحة التحكم"; await fetch(cu("/projects/" + cid), { method: "PUT", body: JSON.stringify(c) }); CPj[cid] = c; changed++; }
+    }
+    const c = CPj[cid], up = {};
+    if (p.cid !== cid) up.cid = cid;
+    if (c.dateProv && c.dateProv !== p.prov && (!p.prov || (Number(c._mod) || 0) > (Number(p.updatedAt) || 0))) { up.prov = c.dateProv; up.done = true; }
+    if (Object.keys(up).length) await fetch(`${DB}/egtph-apps/_projets/${pid}.json?${auth}`, { method: "PATCH", body: JSON.stringify(up) });
+  }
+  if (created || changed) await fetch(cu("/savedAt"), { method: "PUT", body: JSON.stringify(Date.now()) });
+  console.log("مزامنة الكفالات: جديد", created, "— محدَّث", changed);
+}
 // ── آجال المشاريع (egtph-apps/_projets): تنبيه قبل 30 يوماً (تحذير)، 7 أيام (عاجل)، وعند تجاوز الأجل (عاجل)
 try { await projAlerts(); } catch (e) { console.log("تنبيهات الآجال:", e.message); }
 async function projAlerts() {

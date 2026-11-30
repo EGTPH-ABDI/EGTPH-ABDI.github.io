@@ -830,14 +830,15 @@ function addM(d,n){var x=new Date(d.getTime()),day=x.getDate();x.setMonth(x.getM
 function addD(d,n){var x=new Date(d.getTime());x.setDate(x.getDate()+n);return x}
 function calc(p){var s=ps(p.ods),f=ps(p.fin),dur=Number(p.dur)||0,e=null;if(f)e=f;else if(s&&dur>0){e=p.unit==="d"?addD(s,dur):addM(s,dur);e=addD(e,Number(p.stop)||0)}return {s:s,e:e}}
 function items(){return Object.keys(P).map(function(k){var p=P[k];p.id=k;return p}).filter(function(p){return p&&!p.deleted})}
-function status(p,t){var c=calc(p);if(p.done)return {k:"done",c:c};if(!c.e)return {k:"miss",c:c};if(c.s&&t<c.s.getTime())return {k:"wait",c:c};var r=c.e.getTime()-t;if(r<0)return {k:"late",c:c,r:r};return {k:r<=15*864e5?"warn":"run",c:c,r:r}}
+function status(p,t){var c=calc(p);if(p.done||p.prov)return {k:"done",c:c};if(!c.e)return {k:"miss",c:c};if(c.s&&t<c.s.getTime())return {k:"wait",c:c};var r=c.e.getTime()-t;if(r<0)return {k:"late",c:c,r:r};return {k:r<=15*864e5?"warn":"run",c:c,r:r}}
 function two(n){return (n<10?"0":"")+n}
 function parts(ms){ms=Math.abs(ms);var s=Math.floor(ms/1000);return [Math.floor(s/86400),Math.floor(s%86400/3600),Math.floor(s%3600/60),s%60]}
 function cd(ms){var a=parts(ms);return '<span><i>'+a[0]+'</i><em>يوم</em></span><span><i>'+two(a[1])+'</i><em>ساعة</em></span><span><i>'+two(a[2])+'</i><em>دقيقة</em></span><span><i>'+two(a[3])+'</i><em>ثانية</em></span>'}
 function body(p,t){var st=status(p,t),c=st.c,h="",days=function(ms){return Math.floor(ms/864e5)};
+ if(st.k==="done"&&!c.e)return {cls:"done",h:'<span class="proj-tag">✓ '+(p.prov?"استلام مؤقت "+fd(ps(p.prov)):"منتهي")+'</span>'};
  if(st.k==="miss")return {cls:"miss",h:'<span class="proj-tag">ينقص تاريخ أمر الخدمة أو مدة الإنجاز — اضغط للإكمال</span>'};
  var total=c.s?c.e.getTime()-c.s.getTime():0,el=c.s?Math.max(0,t-c.s.getTime()):0,pc=total>0?Math.min(100,el/total*100):0;
- var tag=st.k==="done"?"✓ منتهي":st.k==="wait"?"لم ينطلق بعد — ينطلق بعد":st.k==="late"?"⚠ تجاوز الأجل منذ":st.k==="warn"?"⚠ بقي أقل من 15 يوماً":"بقي على نهاية الأجل";
+ var tag=st.k==="done"?(p.prov?"✓ استلام مؤقت "+fd(ps(p.prov)):"✓ منتهي"):st.k==="wait"?"لم ينطلق بعد — ينطلق بعد":st.k==="late"?"⚠ تجاوز الأجل منذ":st.k==="warn"?"⚠ بقي أقل من 15 يوماً":"بقي على نهاية الأجل";
  h+='<span class="proj-tag">'+tag+'</span>';
  if(st.k!=="done")h+='<div class="proj-cd">'+cd(st.k==="wait"?c.s.getTime()-t:st.r)+'</div>';
  if(c.s)h+='<div class="proj-bar"><div style="width:'+pc.toFixed(1)+'%"></div></div><small>مضى منذ البدء: <b>'+days(el)+'</b> يوماً من '+days(total)+' ('+Math.round(pc)+'%)</small>';
@@ -855,16 +856,19 @@ function edit(id){var p=id&&P[id]?P[id]:{unit:"m"},v=function(k){return esc(p[k]
  modal(id?"تعديل آجال المشروع":"مشروع جديد",'<div class="proj-form">'+
  '<div class="field"><label>اسم المشروع</label><input id="pjName" value="'+v("name")+'"></div>'+
  '<div class="row2"><div class="field"><label>صاحب المشروع</label><input id="pjOwner" value="'+v("owner")+'"></div><div class="field"><label>رقم وتاريخ الصفقة</label><input id="pjRef" value="'+v("ref")+'"></div></div>'+
+ '<div class="row2"><div class="field"><label>البلدية</label><input id="pjCommune" value="'+v("commune")+'"></div><div class="field"><label>مبلغ الصفقة بكل الرسوم (دج)</label><input type="number" inputmode="decimal" step="0.01" id="pjAmount" value="'+v("amount")+'"></div></div>'+
  '<div class="row2"><div class="field"><label>تاريخ أمر الخدمة (البدء)</label><input type="date" id="pjOds" value="'+v("ods")+'"></div><div class="field"><label>أيام التوقف (أوامر التوقف)</label><input type="number" min="0" id="pjStop" value="'+v("stop")+'"></div></div>'+
  '<div class="row2"><div class="field"><label>مدة الإنجاز</label><input type="number" min="0" id="pjDur" value="'+v("dur")+'"></div><div class="field"><label>الوحدة</label><select id="pjUnit"><option value="m"'+(p.unit!=="d"?" selected":"")+'>أشهر</option><option value="d"'+(p.unit==="d"?" selected":"")+'>أيام</option></select></div></div>'+
  '<div class="field"><label>تاريخ نهاية الأجل (اختياري — يُغني عن الحساب، مثلاً بعد ملحق تمديد)</label><input type="date" id="pjFin" value="'+v("fin")+'"></div>'+
  '<div class="field"><label>ملاحظة</label><textarea id="pjNote">'+v("note")+'</textarea></div>'+
- '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pjDone"'+(p.done?" checked":"")+'> المشروع منتهٍ (استلام مؤقت)</label>'+
+ '<div class="field"><label>تاريخ الاستلام المؤقت (عند الانتهاء — ينتقل المشروع تلقائياً إلى برنامج الكفالات)</label><input type="date" id="pjProv" value="'+v("prov")+'"></div>'+
+ '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pjDone"'+(p.done?" checked":"")+'> المشروع منتهٍ</label>'+
+ '<small style="color:var(--muted)">عند إدخال تاريخ الاستلام المؤقت يُضاف المشروع بكل معلوماته (البلدية، رقم الصفقة، المبلغ) إلى برنامج الكفالات والاستلام تلقائياً خلال 20 دقيقة.</small>'+
  '<div class="proj-btns"><button class="ok" id="pjSave" type="button">✓ حفظ</button>'+(id?'<button id="pjDel" type="button">🗑 حذف</button>':'')+'<button id="pjCancel" type="button">إلغاء</button></div></div>');
  var g=function(i){return document.getElementById(i)};
  g("pjCancel").onclick=closeModal;
  g("pjSave").onclick=function(){if(!canEdit()){toast("👁️ العرض فقط");return}var n=g("pjName").value.trim();if(!n){toast("اكتب اسم المشروع");return}
-  var o={name:n,owner:g("pjOwner").value.trim(),ref:g("pjRef").value.trim(),ods:g("pjOds").value,stop:Number(g("pjStop").value)||0,dur:Number(g("pjDur").value)||0,unit:g("pjUnit").value==="d"?"d":"m",fin:g("pjFin").value,note:g("pjNote").value.trim(),done:g("pjDone").checked,updatedAt:Date.now()};
+  var o={name:n,owner:g("pjOwner").value.trim(),ref:g("pjRef").value.trim(),ods:g("pjOds").value,stop:Number(g("pjStop").value)||0,dur:Number(g("pjDur").value)||0,unit:g("pjUnit").value==="d"?"d":"m",fin:g("pjFin").value,note:g("pjNote").value.trim(),commune:g("pjCommune").value.trim(),amount:Number(g("pjAmount").value)||0,prov:g("pjProv").value,done:g("pjDone").checked||!!g("pjProv").value,updatedAt:Date.now()};if(id&&P[id]&&P[id].cid)o.cid=P[id].cid;
   var k=id||("p"+Date.now().toString(36));P[k]=o;store();render();closeModal();if(REF)REF.child(k).set(o).then(function(){toast("✓ حُفظ")}).catch(function(e){toast("خطأ الحفظ: "+(e.code||e.message))})};
  if(id)g("pjDel").onclick=function(){if(!canEdit()){toast("👁️ العرض فقط");return}if(!confirm("حذف هذا المشروع من العدّاد؟"))return;var o=Object.assign({},P[id],{deleted:true,updatedAt:Date.now()});P[id]=o;store();render();closeModal();if(REF)REF.child(id).set(o)}}
 list.addEventListener("click",function(e){var b=e.target.closest(".proj-card");if(b)edit(b.dataset.pid)});
