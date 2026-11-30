@@ -106,16 +106,20 @@ async function projAlerts() {
   const fd = (d) => d.toISOString().slice(0, 10).split("-").reverse().join("/");
   const nowDz = Date.now() + 3600 * 1000, want = {};
   for (const [k, p] of Object.entries(P)) {
-    if (!p || p.deleted || p.done) continue;
+    if (!p || p.deleted || p.done || p.prov) continue;
     const s = ps(p.ods), f = ps(p.fin), dur = Number(p.dur) || 0;
-    let e = f; if (!e && s && dur > 0) e = addD(p.unit === "d" ? addD(s, dur) : addM(s, dur), Number(p.stop) || 0);
+    // أيام التوقف (أوامر التوقف/الاستئناف) + تمديد الملحق؛ أثناء توقف جارٍ لا تنبيه (الآجال مجمّدة)
+    let sd = Number(p.stop) || 0, open = false;
+    (Array.isArray(p.stops) ? p.stops : []).forEach((x) => { const a = ps(x && x.a), b2 = ps(x && x.b); if (!a) return; if (b2) { if (b2 > a) sd += Math.round((b2 - a) / 864e5); } else if (nowDz >= a.getTime()) open = true; });
+    if (open) continue;
+    let e = f; if (!e && s && dur > 0) e = addD(p.unit === "d" ? addD(s, dur) : addM(s, dur), sd + (Number(p.ext) || 0));
     if (!e || (s && nowDz < s.getTime())) continue;
     const left = Math.ceil((e.getTime() - nowDz) / 864e5);
     const st = left < 0 ? "late" : left <= 7 ? "7" : left <= 30 ? "30" : "";
     if (!st) continue;
     const name = p.name || "مشروع";
     want["prj_" + k + "_" + st] = { source: "آجال المشاريع", app: "", severity: st === "30" ? "warning" : "critical",
-      title: (st === "late" ? "تجاوز أجل الإنجاز: " : st === "7" ? "أقل من 7 أيام على نهاية الأجل: " : "أقل من 30 يوماً على نهاية الأجل: ") + name,
+      title: (st === "late" ? "متأخر — تجاوز أجل الإنجاز: " : st === "7" ? "أقل من 7 أيام على نهاية الأجل: " : "أقل من 30 يوماً على نهاية الأجل: ") + name,
       message: "نهاية الأجل " + fd(e) + (p.ref ? " — " + p.ref : ""), dueAt: e.toISOString().slice(0, 10), status: "open" };
   }
   const t = Date.now();
