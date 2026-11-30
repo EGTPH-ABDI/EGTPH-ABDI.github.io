@@ -310,6 +310,26 @@ html,body{background:#0b0c1a!important}
 .ios-badge{box-shadow:none}
 .action.gold,#languageButton{filter:saturate(.85)}
 .section-head h2{text-shadow:none}
+/* آجال المشاريع — عدّاد تنازلي */
+.proj-list{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
+.proj-card{position:relative;text-align:right;width:100%;border:1px solid var(--line2);border-radius:16px;padding:13px 14px;background:var(--panel2);color:var(--text);cursor:pointer;display:grid;gap:8px}
+.proj-card b{font-size:.95rem;line-height:1.35}
+.proj-card small{display:block;color:var(--muted);font-size:.74rem;line-height:1.5}
+.proj-tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.7rem;border:1px solid var(--line2);color:var(--muted)}
+.proj-cd{display:flex;gap:6px;direction:rtl}
+.proj-cd span{flex:1;text-align:center;border-radius:10px;background:var(--panel);padding:6px 2px;border:1px solid var(--line)}
+.proj-cd i{display:block;font-style:normal;font-size:1.35rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15}
+.proj-cd em{display:block;font-style:normal;font-size:.66rem;color:var(--muted)}
+.proj-bar{height:7px;border-radius:9px;background:var(--panel);overflow:hidden;border:1px solid var(--line)}
+.proj-bar div{height:100%;background:var(--gold);border-radius:9px}
+.proj-card.warn{border-color:var(--gold)}.proj-card.warn .proj-tag{border-color:var(--gold);color:var(--gold)}
+.proj-card.late{border-color:var(--red)}.proj-card.late .proj-tag{border-color:var(--red);color:var(--red)}.proj-card.late .proj-bar div{background:var(--red)}
+.proj-card.miss{border-style:dashed}
+.proj-card.done{opacity:.6}
+.proj-form{display:grid;gap:10px}.proj-form .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.proj-form textarea{width:100%;min-height:54px;padding:10px;border:1px solid var(--line);border-radius:9px;background:#06111f;color:var(--text)}
+.proj-btns{display:flex;gap:8px;flex-wrap:wrap}.proj-btns button{padding:10px 14px;border-radius:10px;border:1px solid var(--line2);color:var(--text);background:var(--panel2)}
+.proj-btns .ok{background:var(--gold);color:#111;border-color:var(--gold);font-weight:700}
 </style>
 </head>
 <body>
@@ -390,6 +410,11 @@ html,body{background:#0b0c1a!important}
             <div class="alert-compact-list" id="alertCompactList"></div>
             <div class="alert-compact-empty" id="alertCompactEmpty" hidden></div>
           </div>
+        </section>
+
+        <section id="projSection" class="proj-section" hidden>
+          <div class="section-head"><h2>⏱ آجال المشاريع</h2><div class="section-actions"><button class="chip" id="projDoneToggle" type="button" hidden></button><button class="chip" id="projAdd" type="button">＋ مشروع</button></div></div>
+          <div class="proj-list" id="projList"></div>
         </section>
 
         <div class="section-head"><h2 data-ar="البرامج" data-fr="Applications">البرامج</h2><div class="section-actions"><button class="chip" id="favoriteFilter">☆ <span data-ar="المفضلة" data-fr="Favoris">المفضلة</span></button></div></div>
@@ -793,6 +818,62 @@ var go=(INDEX&&Date.now()-INDEX_AT<60000)?Promise.resolve(INDEX):build();go.then
 function preloadAll(btn){var list=ids().filter(function(id){return BUILTIN[id]&&viewerAllowedApp(id)}),i=0;btn.disabled=true;function next(){if(i>=list.length){INDEX=null;btn.textContent=t("✓ تم التحميل","✓ Chargé");try{localStorage.setItem("egtph_search_loaded",String(Date.now()))}catch(e){}setTimeout(run,300);return}var id=list[i++],a=app(id);btn.textContent=t("جارٍ التحميل ","Chargement ")+i+"/"+list.length+" — "+appLabel(id);var f=document.createElement("iframe");f.className="usearch-preload";f.setAttribute("aria-hidden","true");f.tabIndex=-1;var done=false,fin=function(){if(done)return;done=true;setTimeout(function(){try{f.remove()}catch(e){}next()},300)};f.onload=function(){setTimeout(fin,6000)};setTimeout(fin,15000);f.src=a.href+(a.href.indexOf("?")<0?"?":"&")+"preload=1";document.body.appendChild(f)}next()}
 inp.addEventListener("input",function(){clearTimeout(timer);timer=setTimeout(run,250)});
 res.addEventListener("click",function(e){var b=e.target.closest("button");if(!b)return;if(b.classList.contains("usearch-load")){preloadAll(b);return}if(b.dataset.open)openApplication(b.dataset.open);else if(b.dataset.alertOpen){var x=document.querySelector('.alert-compact-list [data-alert-open="'+b.dataset.alertOpen+'"]');if(x)x.click();else document.getElementById("alertsViewAll").click()}inp.value="";res.hidden=true;res.innerHTML=""});
+})();
+/* ⏱ آجال المشاريع — عدّاد تنازلي لكل مشروع (المدة منذ أمر الخدمة + الباقي بالثانية). البيانات في egtph-apps/_projets */
+(function(){
+function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]})}
+var PK="egtph_projets_v1",P={},REF=null,showDone=false,sec=document.getElementById("projSection"),list=document.getElementById("projList");
+try{P=JSON.parse(localStorage.getItem(PK))||{}}catch(e){P={}}
+function ps(s){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||"");return m?new Date(+m[1],m[2]-1,+m[3]):null}
+function fd(d){return ("0"+d.getDate()).slice(-2)+"/"+("0"+(d.getMonth()+1)).slice(-2)+"/"+d.getFullYear()}
+function addM(d,n){var x=new Date(d.getTime()),day=x.getDate();x.setMonth(x.getMonth()+n);if(x.getDate()!==day)x.setDate(0);return x}
+function addD(d,n){var x=new Date(d.getTime());x.setDate(x.getDate()+n);return x}
+function calc(p){var s=ps(p.ods),f=ps(p.fin),dur=Number(p.dur)||0,e=null;if(f)e=f;else if(s&&dur>0){e=p.unit==="d"?addD(s,dur):addM(s,dur);e=addD(e,Number(p.stop)||0)}return {s:s,e:e}}
+function items(){return Object.keys(P).map(function(k){var p=P[k];p.id=k;return p}).filter(function(p){return p&&!p.deleted})}
+function status(p,t){var c=calc(p);if(p.done)return {k:"done",c:c};if(!c.e)return {k:"miss",c:c};if(c.s&&t<c.s.getTime())return {k:"wait",c:c};var r=c.e.getTime()-t;if(r<0)return {k:"late",c:c,r:r};return {k:r<=15*864e5?"warn":"run",c:c,r:r}}
+function two(n){return (n<10?"0":"")+n}
+function parts(ms){ms=Math.abs(ms);var s=Math.floor(ms/1000);return [Math.floor(s/86400),Math.floor(s%86400/3600),Math.floor(s%3600/60),s%60]}
+function cd(ms){var a=parts(ms);return '<span><i>'+a[0]+'</i><em>يوم</em></span><span><i>'+two(a[1])+'</i><em>ساعة</em></span><span><i>'+two(a[2])+'</i><em>دقيقة</em></span><span><i>'+two(a[3])+'</i><em>ثانية</em></span>'}
+function body(p,t){var st=status(p,t),c=st.c,h="",days=function(ms){return Math.floor(ms/864e5)};
+ if(st.k==="miss")return {cls:"miss",h:'<span class="proj-tag">ينقص تاريخ أمر الخدمة أو مدة الإنجاز — اضغط للإكمال</span>'};
+ var total=c.s?c.e.getTime()-c.s.getTime():0,el=c.s?Math.max(0,t-c.s.getTime()):0,pc=total>0?Math.min(100,el/total*100):0;
+ var tag=st.k==="done"?"✓ منتهي":st.k==="wait"?"لم ينطلق بعد — ينطلق بعد":st.k==="late"?"⚠ تجاوز الأجل منذ":st.k==="warn"?"⚠ بقي أقل من 15 يوماً":"بقي على نهاية الأجل";
+ h+='<span class="proj-tag">'+tag+'</span>';
+ if(st.k!=="done")h+='<div class="proj-cd">'+cd(st.k==="wait"?c.s.getTime()-t:st.r)+'</div>';
+ if(c.s)h+='<div class="proj-bar"><div style="width:'+pc.toFixed(1)+'%"></div></div><small>مضى منذ البدء: <b>'+days(el)+'</b> يوماً من '+days(total)+' ('+Math.round(pc)+'%)</small>';
+ h+='<small>'+(c.s?'أمر الخدمة: '+fd(c.s)+' — ':'')+'نهاية الأجل: <b>'+fd(c.e)+'</b>'+(Number(p.stop)&&!p.fin?' (مع '+Number(p.stop)+' يوم توقف)':'')+'</small>';
+ return {cls:st.k,h:h}}
+function order(t){var rk={late:0,warn:1,run:2,wait:3,miss:4,done:5};return items().sort(function(a,b){var x=status(a,t),y=status(b,t);if(rk[x.k]!==rk[y.k])return rk[x.k]-rk[y.k];return (x.c.e?x.c.e.getTime():0)-(y.c.e?y.c.e.getTime():0)})}
+function render(){var t=Date.now(),all=order(t),done=all.filter(function(p){return p.done}).length,ls=all.filter(function(p){return showDone||!p.done});
+ sec.hidden=!all.length&&!REF;var dt=document.getElementById("projDoneToggle");dt.hidden=!done;dt.textContent=(showDone?"إخفاء المنتهية":"المنتهية")+" ("+done+")";
+ if(!ls.length){list.innerHTML='<div class="empty">لا توجد مشاريع جارية. اضغط «＋ مشروع».</div>';return}
+ list.innerHTML=ls.map(function(p){var b=body(p,t);return '<button type="button" class="proj-card '+b.cls+'" data-pid="'+esc(p.id)+'"><b>'+esc(p.name||"مشروع")+'</b>'+(p.ref||p.owner?'<small>'+esc([p.owner,p.ref].filter(Boolean).join(" — "))+'</small>':'')+'<div class="proj-in">'+b.h+'</div>'+(p.note?'<small>📝 '+esc(p.note)+'</small>':'')+'</button>'}).join("")}
+function tick(){if(document.hidden||sec.hidden)return;var t=Date.now(),need=false;list.querySelectorAll(".proj-card").forEach(function(el){var p=P[el.dataset.pid];if(!p)return;var b=body(p,t);if(!el.classList.contains(b.cls)){need=true;return}var inn=el.querySelector(".proj-in");if(inn&&inn.innerHTML!==b.h)inn.innerHTML=b.h});if(need)render()}
+function store(){try{localStorage.setItem(PK,JSON.stringify(P))}catch(e){}}
+function canEdit(){return currentUser&&currentUser.uid===OWNER_UID&&!isViewer}
+function edit(id){var p=id&&P[id]?P[id]:{unit:"m"},v=function(k){return esc(p[k]==null?"":p[k])};
+ modal(id?"تعديل آجال المشروع":"مشروع جديد",'<div class="proj-form">'+
+ '<div class="field"><label>اسم المشروع</label><input id="pjName" value="'+v("name")+'"></div>'+
+ '<div class="row2"><div class="field"><label>صاحب المشروع</label><input id="pjOwner" value="'+v("owner")+'"></div><div class="field"><label>رقم وتاريخ الصفقة</label><input id="pjRef" value="'+v("ref")+'"></div></div>'+
+ '<div class="row2"><div class="field"><label>تاريخ أمر الخدمة (البدء)</label><input type="date" id="pjOds" value="'+v("ods")+'"></div><div class="field"><label>أيام التوقف (أوامر التوقف)</label><input type="number" min="0" id="pjStop" value="'+v("stop")+'"></div></div>'+
+ '<div class="row2"><div class="field"><label>مدة الإنجاز</label><input type="number" min="0" id="pjDur" value="'+v("dur")+'"></div><div class="field"><label>الوحدة</label><select id="pjUnit"><option value="m"'+(p.unit!=="d"?" selected":"")+'>أشهر</option><option value="d"'+(p.unit==="d"?" selected":"")+'>أيام</option></select></div></div>'+
+ '<div class="field"><label>تاريخ نهاية الأجل (اختياري — يُغني عن الحساب، مثلاً بعد ملحق تمديد)</label><input type="date" id="pjFin" value="'+v("fin")+'"></div>'+
+ '<div class="field"><label>ملاحظة</label><textarea id="pjNote">'+v("note")+'</textarea></div>'+
+ '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pjDone"'+(p.done?" checked":"")+'> المشروع منتهٍ (استلام مؤقت)</label>'+
+ '<div class="proj-btns"><button class="ok" id="pjSave" type="button">✓ حفظ</button>'+(id?'<button id="pjDel" type="button">🗑 حذف</button>':'')+'<button id="pjCancel" type="button">إلغاء</button></div></div>');
+ var g=function(i){return document.getElementById(i)};
+ g("pjCancel").onclick=closeModal;
+ g("pjSave").onclick=function(){if(!canEdit()){toast("👁️ العرض فقط");return}var n=g("pjName").value.trim();if(!n){toast("اكتب اسم المشروع");return}
+  var o={name:n,owner:g("pjOwner").value.trim(),ref:g("pjRef").value.trim(),ods:g("pjOds").value,stop:Number(g("pjStop").value)||0,dur:Number(g("pjDur").value)||0,unit:g("pjUnit").value==="d"?"d":"m",fin:g("pjFin").value,note:g("pjNote").value.trim(),done:g("pjDone").checked,updatedAt:Date.now()};
+  var k=id||("p"+Date.now().toString(36));P[k]=o;store();render();closeModal();if(REF)REF.child(k).set(o).then(function(){toast("✓ حُفظ")}).catch(function(e){toast("خطأ الحفظ: "+(e.code||e.message))})};
+ if(id)g("pjDel").onclick=function(){if(!canEdit()){toast("👁️ العرض فقط");return}if(!confirm("حذف هذا المشروع من العدّاد؟"))return;var o=Object.assign({},P[id],{deleted:true,updatedAt:Date.now()});P[id]=o;store();render();closeModal();if(REF)REF.child(id).set(o)}}
+list.addEventListener("click",function(e){var b=e.target.closest(".proj-card");if(b)edit(b.dataset.pid)});
+document.getElementById("projAdd").onclick=function(){edit(null)};
+document.getElementById("projDoneToggle").onclick=function(){showDone=!showDone;render()};
+function attach(){if(REF||!window.firebase||!firebase.apps.length)return;firebase.auth().onAuthStateChanged(function(u){if(REF){try{REF.off()}catch(e){}REF=null}if(!u){return}REF=firebase.database().ref("egtph-apps/_projets");REF.on("value",function(s){P=s.val()||{};store();render()},function(){})})}
+render();setInterval(tick,1000);
+var tries=0,iv=setInterval(function(){tries++;if(window.firebase&&firebase.apps.length){clearInterval(iv);attach()}else if(tries>60)clearInterval(iv)},500);
+document.addEventListener("visibilitychange",function(){if(!document.hidden)tick()});
 })();
 })();
 </script>

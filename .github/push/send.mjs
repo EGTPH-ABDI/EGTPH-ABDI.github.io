@@ -55,6 +55,34 @@ async function dossierAlerts() {
   for (const id of Object.keys(alerts)) if (id.startsWith("dos_") && !want[id]) { await del(ROOT + "/alerts/" + id); delete alerts[id]; }
   console.log("تنبيهات الملف:", Object.keys(want).length);
 }
+// ── آجال المشاريع (egtph-apps/_projets): تنبيه قبل 30 يوماً (تحذير)، 7 أيام (عاجل)، وعند تجاوز الأجل (عاجل)
+try { await projAlerts(); } catch (e) { console.log("تنبيهات الآجال:", e.message); }
+async function projAlerts() {
+  const P = (await get("egtph-apps/_projets")) || {};
+  const ps = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); return m ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3])) : null; };
+  const addM = (d, n) => { const x = new Date(d), day = x.getUTCDate(); x.setUTCMonth(x.getUTCMonth() + n); if (x.getUTCDate() !== day) x.setUTCDate(0); return x; };
+  const addD = (d, n) => new Date(d.getTime() + n * 864e5);
+  const fd = (d) => d.toISOString().slice(0, 10).split("-").reverse().join("/");
+  const nowDz = Date.now() + 3600 * 1000, want = {};
+  for (const [k, p] of Object.entries(P)) {
+    if (!p || p.deleted || p.done) continue;
+    const s = ps(p.ods), f = ps(p.fin), dur = Number(p.dur) || 0;
+    let e = f; if (!e && s && dur > 0) e = addD(p.unit === "d" ? addD(s, dur) : addM(s, dur), Number(p.stop) || 0);
+    if (!e || (s && nowDz < s.getTime())) continue;
+    const left = Math.ceil((e.getTime() - nowDz) / 864e5);
+    const st = left < 0 ? "late" : left <= 7 ? "7" : left <= 30 ? "30" : "";
+    if (!st) continue;
+    const name = p.name || "مشروع";
+    want["prj_" + k + "_" + st] = { source: "آجال المشاريع", app: "", severity: st === "30" ? "warning" : "critical",
+      title: (st === "late" ? "تجاوز أجل الإنجاز: " : st === "7" ? "أقل من 7 أيام على نهاية الأجل: " : "أقل من 30 يوماً على نهاية الأجل: ") + name,
+      message: "نهاية الأجل " + fd(e) + (p.ref ? " — " + p.ref : ""), dueAt: e.toISOString().slice(0, 10), status: "open" };
+  }
+  const t = Date.now();
+  for (const [id, a] of Object.entries(want)) { const cur = alerts[id]; if (!cur || cur.status === "resolved" || cur.title !== a.title || cur.message !== a.message) { const v = Object.assign({ createdAt: (cur && cur.status !== "resolved" && cur.createdAt) || t, updatedAt: t, read: !!(cur && cur.read && cur.status !== "resolved" && cur.title === a.title) }, a); await put(ROOT + "/alerts/" + id, v); alerts[id] = v; } }
+  // المرحلة السابقة تُغلق (resolved) ولا تُحذف، حتى لا تعيدها نسخة الهاتف عند المزامنة
+  for (const [id, a] of Object.entries(alerts)) if (id.startsWith("prj_") && !want[id] && a && a.status !== "resolved") { const v = Object.assign({}, a, { status: "resolved", updatedAt: t }); await put(ROOT + "/alerts/" + id, v); alerts[id] = v; }
+  console.log("تنبيهات الآجال:", Object.keys(want).length);
+}
 const sent = state.sent || {};
 const ids = Object.keys(subs);
 console.log("هواتف مسجلة:", ids.length, "— تنبيهات:", Object.keys(alerts).length);
@@ -64,7 +92,7 @@ const dz = new Date(Date.now() + 3600 * 1000);
 const today = dz.toISOString().slice(0, 10);
 const hour = dz.getUTCHours();
 
-const live = Object.values(alerts).filter((a) => a && !a.read);
+const live = Object.values(alerts).filter((a) => a && !a.read && a.status !== "resolved");
 const crit = live.filter((a) => a.severity === "critical");
 const fresh = crit.filter((a) => !sent[a.id]);
 const msgs = [];
