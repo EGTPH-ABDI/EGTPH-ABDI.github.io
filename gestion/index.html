@@ -1306,6 +1306,9 @@ const dbC = s     => _tx(s,'readwrite',(st)     => { st.clear(); }, undefined);
 // ── Helpers ──
 // معرّف فريد: الوقت + عدّاد متزايد + 6 أحرف عشوائية (لا تكرار حتى لعدة عناصر في نفس الجزء من الثانية)
 let _uidN = 0;
+/* ترتيب فواتير الشراء: التاريخ تنازلياً، ثم آخر إدخال أولاً عند تساوي التاريخ */
+function _invTs(v){ if(v&&v.createdAt){const t=Date.parse(v.createdAt); if(t) return t;} const id=String((v&&v.id)||'').replace(/^[a-z]+_/i,''); let t=/^\d{13}/.test(id)?parseInt(id.slice(0,13),10):parseInt(id.slice(0,8),36); return (t>1.4e12&&t<4.1e12)?t:0; }
+function _invCmp(a,b){ return String(b.date||'').localeCompare(String(a.date||'')) || (_invTs(b)-_invTs(a)); }
 const uid   = () => Date.now().toString(36) + (_uidN = (_uidN + 1) % 1296).toString(36).padStart(2,'0') + Math.random().toString(36).slice(2).padEnd(6,'0').slice(0,6);
 const today = () => { const d=new Date(); const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); };
 const fD    = d => { if (!d) return '—'; const loc=(typeof getAppLanguage==='function'&&getAppLanguage()==='fr')?'fr-DZ':'ar-DZ'; return new Date(d+'T00:00:00').toLocaleDateString(loc,{day:'2-digit',month:'2-digit',year:'numeric'}).replace(/[\u200e\u200f\u061c]/g,''); }; // ar-DZ يضع علامات اتجاه RLM تقلب 29/10/2026 إلى 292026/10/
@@ -5183,7 +5186,7 @@ function renderSupDetail(spId) {
   const spPays = supPays.filter(p => p.supplierId === spId)
     .sort((a,b) => b.date.localeCompare(a.date));
   const spInvs = (window._supInvs || []).filter(v => v.supplierId === spId)
-    .sort((a,b) => b.date.localeCompare(a.date));
+    .sort(_invCmp);
 
   // Balance: total invoiced + initial debt - payments - advances (via getSupDebt)
   const sd        = getSupDebt(spId);
@@ -8413,7 +8416,7 @@ function printSuppliersReport() {
 function printSupplierDoc(spId) {
   const s    = suppliers.find(x=>x.id===spId); if (!s) return;
   const pays = supPays.filter(p=>p.supplierId===spId).sort((a,b)=>b.date.localeCompare(a.date));
-  const invs = (window._supInvs||[]).filter(v=>v.supplierId===spId).sort((a,b)=>b.date.localeCompare(a.date));
+  const invs = (window._supInvs||[]).filter(v=>v.supplierId===spId).sort(_invCmp);
   // Same formula as renderSupDetail
   const invoiced  = invs.reduce((s,v)=>s+(v.total||0),0);
   const initDebt  = parseFloat(s.initialDebt)||0;
@@ -8627,7 +8630,7 @@ async function printEverything() {
     body+=`<div class="sec" style="page-break-before:always">🏭 الموردون</div>`;
     suppliers.forEach(s=>{
       const spPaysS=supPays.filter(p=>p.supplierId===s.id);
-      const spInvsS=(window._supInvs||[]).filter(v=>v.supplierId===s.id).sort((a,b)=>b.date.localeCompare(a.date));
+      const spInvsS=(window._supInvs||[]).filter(v=>v.supplierId===s.id).sort(_invCmp);
       const debtS    = spInvsS.reduce((a,v)=>a+(v.total||0),0)+(parseFloat(s.initialDebt)||0);
       const paidPaysS= spPaysS.filter(p=>p.kind!=='advance').reduce((a,p)=>a+(parseFloat(p.amount)||0),0);
       const paidAdvsS= spPaysS.filter(p=>p.kind==='advance').reduce((a,p)=>a+(parseFloat(p.amount)||0),0);
@@ -11682,7 +11685,7 @@ if (document.readyState === 'loading') {
 
   window.printSupplierDoc = function(spId){
     const s=suppliers.find(x=>x.id===spId);if(!s)return;
-    const d=supplierAccount(spId),pays=supPays.filter(p=>p.supplierId===spId).sort((a,b)=>(b.date||'').localeCompare(a.date||'')),invs=(window._supInvs||[]).filter(v=>v.supplierId===spId).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+    const d=supplierAccount(spId),pays=supPays.filter(p=>p.supplierId===spId).sort((a,b)=>(b.date||'').localeCompare(a.date||'')),invs=(window._supInvs||[]).filter(v=>v.supplierId===spId).sort(_invCmp);
     let body=`<div class="cl-info"><div><div style="font-size:9px;color:#888;text-transform:uppercase;margin-bottom:3px">المورد</div><div style="font-size:16px;font-weight:900;color:#0f2942">${html(s.name)}</div>${s.type?`<div style="font-size:10px;color:#555">${html(s.type)}${s.product?' · '+html(s.product):''}</div>`:''}${s.phone?`<div style="font-size:10px;color:#555">📞 ${html(s.phone)}</div>`:''}</div><div style="text-align:left"><div style="font-size:9px;color:#888">التاريخ</div><div style="font-size:11px;color:#555">${new Date().toLocaleDateString('fr-DZ')}</div></div></div>`;
     body+=`<div class="bil"><div class="bx gd"><div class="bx-l">إجمالي الفواتير</div><div class="bx-v">${money(d.totalDebt)}</div></div><div class="bx gn"><div class="bx-l">المدفوع + تسبيقات</div><div class="bx-v">${money(d.paid)}</div></div><div class="bx ${d.overpaid?'bl':'rd'}"><div class="bx-l">${d.overpaid?'رصيد لصالح المؤسسة':'المتبقي'}</div><div class="bx-v">${money(d.overpaid||d.remain)}</div></div></div>`;
     const groups=supplierProjectGroups(spId);if(groups.length){body+=`<div class="sec">📁 ملخص كميات الفواتير حسب المشروع</div>`;groups.forEach(g=>{body+=`<div style="font-weight:800;margin:8px 0 4px">${html(g.name)} — ${money(g.total)}</div><table><thead><tr><th>الصنف</th><th class="c">الكمية</th><th class="c">الوحدة</th><th class="c">المبلغ</th></tr></thead><tbody>${Array.from(g.items.values()).map(it=>`<tr><td>${html(it.name)}</td><td class="c amt">${qtyText(it.qty)}</td><td class="c">${html(it.unit)}</td><td class="c amt">${money(it.amount)}</td></tr>`).join('')}</tbody></table>`;});}
@@ -11760,7 +11763,7 @@ if (document.readyState === 'loading') {
       if (!items.length) return;
       groups.push({inv, project:p, items});
     });
-    return groups.sort((a,b) => (b.inv.date||'').localeCompare(a.inv.date||''));
+    return groups.sort((a,b) => _invCmp(a.inv,b.inv));
   }
 
   function aggregateItems(groups){
@@ -13424,7 +13427,7 @@ body[data-eg-skin="C"] .rtab.on{border-color:var(--gold);box-shadow:0 0 0 1px rg
     var sug = list.slice();
     invs(spId).forEach(function(v){ (v.items||[]).forEach(function(it){ if (it && it.name && sug.indexOf(it.name)===-1) sug.push(it.name); }); });
     var dl = '<datalist id="eg-acc-list">'+sug.map(function(a){ return '<option value="'+e(a)+'">'; }).join('')+'</datalist>';
-    var rowsI = invs(spId).sort(function(a,b){ return String(b.date||'').localeCompare(String(a.date||'')); }).map(function(v){
+    var rowsI = invs(spId).sort(_invCmp).map(function(v){
       var nm = (v.items&&v.items[0]&&v.items[0].name) ? v.items[0].name : (v.ref||'فاتورة');
       return '<div class="eg-assign-row"><div class="d">🧾 '+e(nm)+'<small>'+e(v.date||'')+' · '+money(invAmount(v))+'</small></div>'
         + '<input list="eg-acc-list" data-inv="'+e(v.id)+'" value="'+e(v.account||'')+'" placeholder="'+GEN+'"></div>';
@@ -16257,7 +16260,7 @@ body[data-eg-skin="C"] .rtab.on{border-color:var(--gold);box-shadow:0 0 0 1px rg
   // ── ٢) فواتير الشراء كجدول ──
   function invoicesTable(spId){
     var list = (window._supInvs||[]).filter(function(v){ return v.supplierId===spId; })
-      .sort(function(a,b){ return String(b.date||'').localeCompare(String(a.date||'')); });
+      .sort(_invCmp);
     if (!list.length) return '<div style="padding:16px;text-align:center;color:var(--tx3);font-size:11px">لا توجد فواتير</div>';
     var tot = list.reduce(function(s,v){ return s+invAmt(v); },0);
     var locked = false;
