@@ -328,7 +328,7 @@ html,body{background:#0b0c1a!important}
 .pr-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .pr-tiles div{background:#171a20;border-radius:10px;padding:8px 11px}
 .pr-tiles b{display:block;font-size:.9rem;font-weight:500;color:#e8eaed;font-variant-numeric:tabular-nums}
-.proj-card.warn .pr-cd i,.proj-card.warn .pr-state{color:#fac775}
+.proj-card.warn{border-color:rgba(226,103,106,.35)}.proj-card.warn .pr-cd i,.proj-card.warn .pr-state{color:#ef8a8c}
 .proj-card.late{border-color:rgba(226,103,106,.45)}.proj-card.late .pr-cd i,.proj-card.late .pr-state{color:#ef8a8c}
 .proj-card.stop .pr-cd i,.proj-card.stop .pr-state{color:#a9bdf0}
 .proj-card.wait .pr-cd i{color:#c9ccd2}.proj-card.wait .pr-state{color:#868c96}
@@ -846,16 +846,16 @@ function calc(p,t){var s=ps(p.ods),f=ps(p.fin),dur=Number(p.dur)||0,st=stops(p),
  return {s:s,e:e,sd:sd+legacy+od,ext:ext,open:open,r:r,base:base}}
 function isDone(p){return !!(p.done||p.prov)}
 function items(){return Object.keys(P).map(function(k){var p=P[k];p.id=k;return p}).filter(function(p){return p&&!p.deleted&&!isDone(p)})}
-function status(p,t){var c=calc(p,t);if(!c.e)return {k:"miss",c:c};if(c.open&&t>=c.open.getTime())return {k:"stop",c:c};if(c.s&&t<c.s.getTime())return {k:"wait",c:c};if(c.r<0)return {k:"late",c:c};return {k:c.r<=15*DAY?"warn":"run",c:c}}
+function status(p,t){var c=calc(p,t);if(!c.e)return {k:"miss",c:c};if(c.open&&t>=c.open.getTime())return {k:"stop",c:c};if(c.s&&t<c.s.getTime())return {k:"wait",c:c};if(c.r<0)return {k:"late",c:c};return {k:c.r<=17*DAY?"warn":"run",c:c}}
 function two(n){return (n<10?"0":"")+n}
 function parts(ms){ms=Math.abs(ms);var s=Math.floor(ms/1000);return [Math.floor(s/86400),Math.floor(s%86400/3600),Math.floor(s%3600/60),s%60]}
 function ring(pc,col,lbl){var C=238.76,off=C*(1-Math.max(0,Math.min(1,pc/100)));return '<svg class="pr-ring" width="92" height="92" viewBox="0 0 92 92" aria-hidden="true"><circle cx="46" cy="46" r="38" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="7"/><circle cx="46" cy="46" r="38" fill="none" stroke="'+col+'" stroke-width="7" stroke-linecap="round" stroke-dasharray="'+C+'" stroke-dashoffset="'+off.toFixed(1)+'" transform="rotate(-90 46 46)"/><text x="46" y="45" text-anchor="middle" fill="#e8eaed" font-size="19" font-weight="600">'+Math.round(pc)+'%</text><text x="46" y="61" text-anchor="middle" fill="#868c96" font-size="10.5">'+lbl+'</text></svg>'}
-var COL={run:"#1d9e75",warn:"#ef9f27",late:"#e2676a",stop:"#7f9ce6",wait:"#868c96"};
+var COL={run:"#1d9e75",warn:"#e2676a",late:"#e2676a",stop:"#7f9ce6",wait:"#868c96"};
 function body(p,t){var st=status(p,t),c=st.c,days=function(ms){return Math.floor(ms/DAY)};
  if(st.k==="miss")return {cls:"miss",h:'<div class="pr-top"><div class="pr-main"><b class="proj-name">'+esc(p.name||"مشروع")+'</b><small>ينقص تاريخ أمر الخدمة أو مدة الإنجاز — اضغط للإكمال</small></div></div>'};
  var total=c.s?c.e.getTime()-c.s.getTime():0,now=st.k==="stop"?c.open.getTime():t,el=c.s?Math.max(0,now-c.s.getTime()):0,pc=total>0?Math.min(100,el/total*100):0;
  var ms=st.k==="wait"?c.s.getTime()-t:st.k==="late"?t-c.e.getTime():c.r,a=parts(ms);
- var lbl=st.k==="late"?"يوم تأخر":st.k==="wait"?"يوم للانطلاق":"يوم متبقٍ",state=st.k==="stop"?"الأشغال متوقفة منذ "+fd(c.open):st.k==="wait"?"لم ينطلق بعد":st.k==="warn"?"اقترب الأجل":"";
+ var lbl=st.k==="late"?"يوم تأخر":st.k==="wait"?"يوم للانطلاق":"يوم متبقٍ",state=st.k==="stop"?"الأشغال متوقفة منذ "+fd(c.open):st.k==="wait"?"لم ينطلق بعد":st.k==="warn"?"بقي 17 يوماً أو أقل":"";
  var sub=[];if(p.commune)sub.push("بلدية "+p.commune);var add=c.sd+c.ext;if(add&&!p.fin)sub.push("تمديد +"+add+" يوماً");
  var h='<div class="pr-top">'+ring(pc,COL[st.k]||COL.run,"من المدة")+'<div class="pr-main"><b class="proj-name">'+esc(p.name||"مشروع")+'</b>'+(sub.length?'<small>'+esc(sub.join("، "))+'</small>':'')+
  '<div class="pr-cd"><i>'+a[0]+'</i><em>'+lbl+'</em><span dir="ltr">'+two(a[1])+':'+two(a[2])+':'+two(a[3])+'</span></div>'+(state?'<span class="pr-state">'+state+'</span>':'')+'</div></div>'+
