@@ -3,7 +3,7 @@
 //   (ثم تُحدَّث النسخة في الخلفية) — حتى لا تبقى الشاشة سوداء مع LTE ضعيف.
 // - مكتبات Firebase والخطوط (ثابتة برقم إصدار): من النسخة المحفوظة مباشرة.
 // - لا يحفظ بيانات Firebase (تبقى مزامنتها كما هي).
-var CACHE = "egtph-v35";
+var CACHE = "egtph-v36";
 var CORE = ["/apps.html", "/egtph-auth.js", "/egtph-lock.js", "/manifest.webmanifest", "/icons/icon-180.png"];
 var EXTERNAL = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com|www\.gstatic\.com\/firebasejs\/|cdnjs\.cloudflare\.com\/ajax\/libs\/|cdn\.jsdelivr\.net\/npm\/|unpkg\.com\/)/;
 var HEAVY = /onnxruntime|ppocr|tesseract|traineddata|\.onnx|\.wasm/i; // نماذج قراءة النصوص: كبيرة جداً، تبقى من الإنترنت
@@ -73,23 +73,28 @@ self.addEventListener("fetch", function (e) {
   // البرامج: اللوحة تضيف ?v=… لكل فتح؛ تُحذف هنا فيُحفظ البرنامج مرة واحدة، ويُطلب من الموقع «هل تغيّر؟» فقط
   // (إن لم يتغيّر يعود الجواب فارغاً تقريباً بدل تنزيل الصفحة كاملة)
   if (nav && u.searchParams.has("v")) { u.searchParams.delete("v"); r = new Request(u.href, { credentials: "same-origin" }); }
-  // لوحة التحكم: فتح فوري من النسخة المحفوظة، ثم تُجلب النسخة الجديدة في الخلفية وتُبلَّغ الصفحة إن تغيّرت
+  // لوحة التحكم: آخر نسخة من الموقع إن وصلت بسرعة، وإلا المحفوظة فوراً ثم يُبلَّغ بالتحديث
   if (nav && (u.pathname === "/apps.html" || u.pathname === "/")) {
     var key = "/apps.html";
     e.respondWith(caches.match(key).then(function (m) {
       var oldText = m ? m.clone().text() : Promise.resolve(null); // تُقرأ قبل تسليم النسخة للصفحة
+      var fresh = false; // هل سُلّمت للصفحة النسخة الجديدة مباشرة؟
       var net = fetch(new Request(self.location.origin + key, { cache: "no-store", credentials: "same-origin" })).then(clean).then(function (res) {
         if (!res || !res.ok) return res;
         var a = res.clone();
         return Promise.all([a.text(), oldText]).then(function (x) {
           if (x[0] === x[1]) return res;
           return caches.open(CACHE).then(function (c) { return c.put(key, res.clone()); }).then(function () {
-            if (m) setTimeout(function () { self.clients.matchAll({ type: "window" }).then(function (cs) { cs.forEach(function (c) { c.postMessage({ type: "egtph-new-version", path: key }); }); }); }, 2000); // بعد جاهزية الصفحة
+            if (m) setTimeout(function () { if (fresh) return; self.clients.matchAll({ type: "window" }).then(function (cs) { cs.forEach(function (c) { c.postMessage({ type: "egtph-new-version", path: key }); }); }); }, 2000); // بعد جاهزية الصفحة
             return res;
           });
         });
       });
-      if (m) { e.waitUntil(net.then(function () { return new Promise(function (ok) { setTimeout(ok, 2500); }); }).catch(function () {})); return m; }
+      // آخر نسخة أولاً إن وصلت خلال 1.5 ثانية (حتى تصل الإصلاحات فوراً)، وإلا النسخة المحفوظة
+      if (m) { e.waitUntil(net.then(function () { return new Promise(function (ok) { setTimeout(ok, 2500); }); }).catch(function () {}));
+        return new Promise(function (resolve) { var done = false; function give(x) { if (!done) { done = true; resolve(x); } }
+          var tm = setTimeout(function () { give(m); }, 1500);
+          net.then(function (res) { clearTimeout(tm); if (!done && res && res.ok) fresh = true; give(res && res.ok ? res : m); }, function () { clearTimeout(tm); give(m); }); }); }
       return net.catch(function () { return Response.error(); });
     }));
     return;

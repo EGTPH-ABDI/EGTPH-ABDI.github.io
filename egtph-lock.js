@@ -76,14 +76,19 @@
       else { var i = document.getElementById("egtphLockPin"); if (i) i.value = ""; fail(t("رمز PIN غير صحيح", "Code PIN incorrect")); }
     });
   }
+  // كل ضغطة تلغي الطلب المعلّق (iPhone يعلّق الطلب الآلي فلا يستجيب الزر)
+  var faceCtl = null;
   function tryFace() {
     var c = cfg(); if (!c.face || !navigator.credentials) return;
-    navigator.credentials.get({ publicKey: {
+    if (faceCtl) { try { faceCtl.abort(); } catch (x) {} }
+    var ctl = faceCtl = window.AbortController ? new AbortController() : {};
+    msg(t("جارٍ فتح Face ID…", "Ouverture de Face ID…"));
+    navigator.credentials.get({ signal: ctl.signal, publicKey: {
       challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname,
       allowCredentials: [{ type: "public-key", id: unb64(c.face.id), transports: ["internal"] }],
       userVerification: "required", timeout: 60000 } })
-      .then(function (cred) { if (cred && b64(cred.rawId) === c.face.id) ok(); else fail(t("لم يتم التحقق", "Non vérifié")); })
-      .catch(function () { msg(c.pin ? t("لم يكتمل Face ID — أعد المحاولة أو استعمل PIN.", "Face ID non abouti — réessayez ou utilisez le PIN.") : t("لم يكتمل Face ID — أعد المحاولة أو ادخل بكلمة السر.", "Face ID non abouti — réessayez ou utilisez le mot de passe.")); });
+      .then(function (cred) { if (ctl !== faceCtl) return; faceCtl = null; if (cred && b64(cred.rawId) === c.face.id) ok(); else fail(t("لم يتم التحقق", "Non vérifié")); })
+      .catch(function () { if (ctl !== faceCtl) return; faceCtl = null; msg(c.pin ? t("لم يكتمل Face ID — أعد المحاولة أو استعمل PIN.", "Face ID non abouti — réessayez ou utilisez le PIN.") : t("لم يكتمل Face ID — أعد المحاولة أو ادخل بكلمة السر.", "Face ID non abouti — réessayez ou utilisez le mot de passe.")); });
   }
 
   function show() {
@@ -107,8 +112,8 @@
       if (!c.face) setTimeout(function () { pin.focus(); }, 60);
     }
     var f = document.getElementById("egtphLockFace"); if (f) f.onclick = tryFace;
-    // يبدأ Face ID وحده دون الضغط على الزر (إن رفضه المتصفح يبقى الزر)
-    if (c.face) setTimeout(tryFace, 250);
+    // الضغط على الزر أو في أي مكان من البطاقة يفتح Face ID (الطلب الآلي كان يُعلَّق على iPhone)
+    el.addEventListener("click", function (e) { if (!e.target.closest("button,input,a") && cfg().face) tryFace(); });
     document.getElementById("egtphLockAlt").onclick = useGmail;
   }
 
