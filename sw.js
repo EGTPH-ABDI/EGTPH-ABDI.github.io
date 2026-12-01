@@ -3,7 +3,7 @@
 //   (ثم تُحدَّث النسخة في الخلفية) — حتى لا تبقى الشاشة سوداء مع LTE ضعيف.
 // - مكتبات Firebase والخطوط (ثابتة برقم إصدار): من النسخة المحفوظة مباشرة.
 // - لا يحفظ بيانات Firebase (تبقى مزامنتها كما هي).
-var CACHE = "egtph-v36";
+var CACHE = "egtph-v37";
 var CORE = ["/apps.html", "/egtph-auth.js", "/egtph-lock.js", "/manifest.webmanifest", "/icons/icon-180.png"];
 var EXTERNAL = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com|www\.gstatic\.com\/firebasejs\/|cdnjs\.cloudflare\.com\/ajax\/libs\/|cdn\.jsdelivr\.net\/npm\/|unpkg\.com\/)/;
 var HEAVY = /onnxruntime|ppocr|tesseract|traineddata|\.onnx|\.wasm/i; // نماذج قراءة النصوص: كبيرة جداً، تبقى من الإنترنت
@@ -74,7 +74,8 @@ self.addEventListener("fetch", function (e) {
   // (إن لم يتغيّر يعود الجواب فارغاً تقريباً بدل تنزيل الصفحة كاملة)
   if (nav && u.searchParams.has("v")) { u.searchParams.delete("v"); r = new Request(u.href, { credentials: "same-origin" }); }
   // لوحة التحكم: آخر نسخة من الموقع إن وصلت بسرعة، وإلا المحفوظة فوراً ثم يُبلَّغ بالتحديث
-  if (nav && (u.pathname === "/apps.html" || u.pathname === "/")) {
+  // «/» هو الموقع الرسمي (index.html) ولا يُستبدل باللوحة؛ تطبيق الشاشة الرئيسية يُحوَّل إلى اللوحة من index.html نفسه
+  if (nav && u.pathname === "/apps.html") {
     var key = "/apps.html";
     e.respondWith(caches.match(key).then(function (m) {
       var oldText = m ? m.clone().text() : Promise.resolve(null); // تُقرأ قبل تسليم النسخة للصفحة
