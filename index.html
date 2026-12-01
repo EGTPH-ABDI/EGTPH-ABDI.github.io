@@ -92,6 +92,12 @@
     .aur i:nth-child(3){width:34vmax;height:34vmax;top:30%;left:30%;background:radial-gradient(closest-side,rgba(17,31,53,.9),transparent);animation:a1 26s ease-in-out infinite alternate-reverse}
     @keyframes a1{to{transform:translate(-8vmax,10vmax) scale(1.15)}}
     @keyframes a2{to{transform:translate(10vmax,-8vmax) scale(1.1)}}
+    .hv{position:absolute;inset:0;z-index:-2;overflow:hidden;background:#070c16 url(media/hero-net.jpg) center/cover no-repeat;will-change:transform}
+    .hv video{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .8s var(--ease)}
+    .hv video.on{opacity:1}
+    .hv-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(7,12,22,.72) 0%,rgba(7,12,22,.35) 38%,rgba(7,12,22,.55) 70%,var(--ink) 100%),radial-gradient(90% 70% at 70% 45%,transparent 30%,rgba(7,12,22,.55) 100%)}
+    html[dir="ltr"] .hv-shade{background:linear-gradient(180deg,rgba(7,12,22,.72) 0%,rgba(7,12,22,.35) 38%,rgba(7,12,22,.55) 70%,var(--ink) 100%),radial-gradient(90% 70% at 30% 45%,transparent 30%,rgba(7,12,22,.55) 100%)}
+    @media(max-width:700px){.hv{background-image:url(media/hero-net-m.jpg)}}
     .grid-bg{position:absolute;inset:0;z-index:-1;background-image:linear-gradient(var(--ln) 1px,transparent 1px),linear-gradient(90deg,var(--ln) 1px,transparent 1px);background-size:56px 56px;-webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 40%,#000 30%,transparent 80%);mask-image:radial-gradient(ellipse 70% 60% at 50% 40%,#000 30%,transparent 80%)}
     .hero-in{display:grid;gap:28px;justify-items:start;max-width:920px}
     .badge{display:inline-flex;align-items:center;gap:10px;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--ln2);background:rgba(255,255,255,.04);color:var(--tx2);font-size:14px;font-weight:500;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
@@ -135,7 +141,7 @@
     .sh2{display:grid;gap:12px;margin-bottom:44px;max-width:720px}
     .kick{display:inline-flex;align-items:center;gap:10px;color:var(--gold2);font-size:14px;font-weight:600}
     .kick::before{content:"";width:22px;height:2px;border-radius:2px;background:var(--gold)}
-    .sh2 h2{margin:0;font-weight:600;font-size:clamp(30px,6.4vw,54px);line-height:1.18;letter-spacing:-.01em;text-wrap:balance}
+    .sh2 h2{background:linear-gradient(90deg,var(--tx) 50%,rgba(241,244,249,.28) 50%) 0 0/200% 100% no-repeat;-webkit-background-clip:text;background-clip:text;color:transparent;margin:0;font-weight:600;font-size:clamp(30px,6.4vw,54px);line-height:1.18;letter-spacing:-.01em;text-wrap:balance}
     .sh2 p{margin:0;color:var(--tx2);font-size:17px;max-width:52ch}
     .rv{opacity:0;transform:translateY(24px)}
 
@@ -285,8 +291,7 @@
 
   <main id="content">
     <section class="hero" id="top">
-      <div class="aur" aria-hidden="true"><i></i><i></i><i></i></div>
-      <div class="grid-bg" aria-hidden="true"></div>
+      <div class="hv" id="hvBox" aria-hidden="true"><video id="hv" muted loop playsinline preload="auto" poster="media/hero-net.jpg"></video><div class="hv-shade"></div></div>
       <div class="wrap">
         <div class="hero-in">
           <span class="badge hx"><i class="dot"></i><span data-ar>الأشغال العمومية والري · الشلف</span><span data-fr>Travaux publics et hydraulique · Chlef</span></span>
@@ -472,6 +477,9 @@
   <a class="wa" id="wa" href="https://wa.me/213775322921" target="_blank" rel="noopener" aria-label="WhatsApp"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.1-4.7-4-4.8-4.2-.1-.2-1.2-1.6-1.2-3s.7-2.1 1-2.4c.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.5.3.1.2.1.7-.1 1.3z"/></svg></a>
 
   <script src="vendor/motion-mini.js"></script>
+  <script src="vendor/gsap.min.js"></script>
+  <script src="vendor/ScrollTrigger.min.js"></script>
+  <script src="vendor/lenis.min.js"></script>
   <script>
   (() => {
     const $ = (s, sc = document) => sc.querySelector(s);
@@ -799,6 +807,27 @@
     tick(); setInterval(tick, 1000);
     loadWeather(); setInterval(loadWeather, 20 * 60 * 1000);
     onScroll();
+
+    /* ===== فيديو الواجهة (مُصيَّر بمكتبة three.js): نسخة عمودية للهاتف ===== */
+    const hv = $('#hv');
+    if (hv && !RM) { const pick = () => matchMedia('(max-aspect-ratio: 1/1)').matches ? 'media/hero-net-m.mp4' : 'media/hero-net.mp4';
+      hv.poster = pick().replace('.mp4', '.jpg'); hv.src = pick(); hv.addEventListener('playing', () => hv.classList.add('on'), { once: true });
+      const play = () => { const p = hv.play(); if (p && p.catch) p.catch(() => {}); }; play(); addEventListener('egtph:intro', play);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) play(); }); }
+
+    /* ===== GSAP ScrollTrigger + Lenis (مكتبات GitHub): تمرير ناعم وتلاشي الفيديو مع النزول ===== */
+    if (!RM && window.gsap && window.ScrollTrigger) {
+      gsap.registerPlugin(ScrollTrigger);
+      gsap.to('#hvBox', { scale: 1.18, opacity: .25, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
+      gsap.to('.hero .wrap', { y: -80, opacity: 0, ease: 'none', scrollTrigger: { trigger: '.hero', start: '30% top', end: 'bottom top', scrub: true } });
+      gsap.utils.toArray('.sh2 h2').forEach(h => gsap.fromTo(h, { backgroundPositionX: '100%' }, { backgroundPositionX: '0%', ease: 'none', scrollTrigger: { trigger: h, start: 'top 85%', end: 'top 45%', scrub: true } }));
+      if (window.Lenis && !matchMedia('(pointer: coarse)').matches) {
+        const lenis = new Lenis({ duration: 1.1, smoothWheel: true });
+        lenis.on('scroll', () => { ScrollTrigger.update(); onScroll(); });
+        gsap.ticker.add(t => lenis.raf(t * 1000)); gsap.ticker.lagSmoothing(0);
+        $$('a[href^="#"]').forEach(a => a.addEventListener('click', e => { const id = a.getAttribute('href'); if (id.length > 1 && $(id)) { e.preventDefault(); lenis.scrollTo(id, { offset: -70 }); } }));
+      }
+    }
 
     /* ===== الافتتاح ثم دخول الواجهة ===== */
     const intro = $('#intro'); let done = false;
