@@ -19,6 +19,7 @@
     "body.reg #agent{display:none}body:not(.reg) nav,body:not(.reg) main{display:none}" +
     ".hb{background:#2a2a2a;color:#fff;border:0;border-radius:10px;padding:7px 10px;font:inherit;font-size:13px;cursor:pointer}" +
     ".card2{border:2px solid #111;border-radius:12px;padding:8px 10px;margin:4px 0;background:#fff}.card2 h4{margin:0 0 4px;font-size:15px}.card2 table{font-size:13px}.card2 .w{font-weight:700}" +
+    ".ltv{position:fixed;inset:0;z-index:60;background:#e9e9e6;display:none;flex-direction:column}.ltv-bar{display:flex;align-items:center;gap:10px;background:#111;color:#fff;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top))}.ltv-back{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;flex:none}.ltv-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;opacity:.8}.ltv-scroll{flex:1;overflow:auto;padding:16px 12px;-webkit-overflow-scrolling:touch}.ltv-page{margin:auto;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.12)}.ltv .lt-sheet{width:210mm;zoom:1;padding:14mm 16mm}.ltv-acts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;background:#fff;border-top:1px solid #e3e3df;padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom))}.ltv-acts button{display:flex;align-items:center;justify-content:center;gap:4px;min-height:46px;border:1px solid #d6d6d1;background:#fff;color:#151515;border-radius:12px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;white-space:nowrap}.ltv-acts button.on{background:#111;color:#fff;border-color:#111}.ltv-acts button:disabled{opacity:.5}" +
     ".lt-prev{background:#fff;border-radius:10px;overflow:hidden;margin:8px 0;max-height:420px;overflow-y:auto}.lt-sheet{width:200mm;zoom:.4;padding:10mm;box-sizing:border-box;color:#000;background:#fff}.lt-sheet .egl{width:auto}.lt-mini{border:1px solid #999;border-radius:8px;padding:8px;background:#fafafa;font-size:13px;max-height:220px;overflow:auto}" +
     "#ltDlg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;z-index:30;overflow:auto;padding:10px}#ltDlg .p{background:#fff;border-radius:14px;max-width:760px;margin:16px auto;padding:14px}" +
     "#ltDlg textarea{width:100%;min-height:260px;font:inherit;font-size:15px;line-height:1.8}.grp h4{margin:12px 0 4px;border-bottom:2px solid #111}";
@@ -80,16 +81,46 @@
   function wordLetter(o) {
     var css = LCSS.replace(/@page\{[^}]*\}/, "@page{size:21cm 29.7cm;margin:1.4cm 1.6cm}").replace(/\.egl\{width:178mm;/, ".egl{");
     var html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="ar" dir="rtl"><head><meta charset="utf-8"><style>' + css + '</style></head><body dir="rtl">' + letterHTML(o) + "</body></html>";
-    var b = new Blob(["\ufeff" + html], { type: "application/msword" }), a = document.createElement("a");
-    a.href = URL.createObjectURL(b); a.download = (o.num || "مراسلة").replace(/\//g, "-") + " — " + String(o.subject || "").slice(0, 40) + ".doc"; document.body.appendChild(a); a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    var b = new Blob(["\ufeff" + html], { type: "application/msword" });
+    return shareFile(b, ltName(o) + ".doc");
   }
+  function ltName(o) { return ((o.num || "مراسلة").replace(/\//g, "-") + " — " + String(o.subject || "").slice(0, 40)).replace(/[\\/:*?"<>|]/g, "-"); }
+  // مشاركة / حفظ ملف دون مغادرة البرنامج (في تطبيق الشاشة الرئيسية لا يوجد زر رجوع)
+  function shareFile(blob, name) {
+    try { var f = new File([blob], name, { type: blob.type }); if (navigator.canShare && navigator.canShare({ files: [f] })) return navigator.share({ files: [f], title: name }).catch(function () {}); } catch (e) {}
+    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000); return Promise.resolve();
+  }
+  // عارض المراسلة داخل البرنامج: رجوع، الختم (لهذه المراسلة)، PDF، Word، طباعة
+  var LV = null;
   function printLetter(o) {
-    var w = window.open("", "_blank");
-    if (!w) { alert("اسمح بالنوافذ المنبثقة للطباعة"); return; }
-    w.document.write('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>' + esc((o.num || "") + " — " + (o.subject || "")) + '</title><link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap" rel="stylesheet"><style>' + LCSS + '</style></head><body>' + letterHTML(o) + '<script>window.onload=function(){setTimeout(function(){print()},600)}<\/script></body></html>');
-    w.document.close();
+    o = Object.assign({}, o); if (o.stamp == null) o.stamp = useStamp();
+    if (!LV) {
+      LV = document.createElement("div"); LV.id = "ltView"; LV.className = "ltv";
+      LV.innerHTML = '<div class="ltv-bar"><button data-v="back" class="ltv-back">→ رجوع</button><span class="ltv-t"></span></div>' +
+        '<div class="ltv-scroll"><div class="ltv-page"><div class="lt-sheet"></div></div></div>' +
+        '<div class="ltv-acts"><button data-v="stamp"></button><button data-v="pdf">📄 PDF</button><button data-v="word">📝 Word</button><button data-v="print">🖨️ طباعة</button></div>';
+      document.body.appendChild(LV);
+      window.addEventListener("resize", function () { if (LV.style.display === "flex") fitLV(); });
+      window.addEventListener("popstate", function () { if (LV.style.display === "flex") LV.style.display = "none"; });
+    }
+    var cur = o, q = function (v) { return LV.querySelector('[data-v="' + v + '"]'); };
+    function draw() { LV.querySelector(".lt-sheet").innerHTML = letterHTML(cur); LV.querySelector(".ltv-t").textContent = (cur.num ? "رقم " + cur.num + " — " : "") + (cur.subject || "مراسلة");
+      var st = q("stamp"); st.textContent = cur.stamp ? "✓ بالختم" : "بدون ختم"; st.classList.toggle("on", !!cur.stamp); fitLV(); }
+    function busyBtn(b, p) { var t = b.innerHTML; b.disabled = true; b.textContent = "…"; return Promise.resolve(p).catch(function (e) { alert("تعذّر: " + (e && e.message || e)); }).then(function () { b.disabled = false; b.innerHTML = t; }); }
+    q("back").onclick = function () { if (history.state && history.state.ltv) history.back(); else LV.style.display = "none"; };
+    q("stamp").onclick = function () { cur.stamp = !cur.stamp; draw(); if (cur.id && OUT[cur.id]) { OUT[cur.id].stamp = cur.stamp; db.put("/sorties/" + cur.id + "/stamp", cur.stamp).catch(function () {}); } };
+    q("pdf").onclick = function () { var b = this; busyBtn(b, letterPDF(cur).then(function (blob) { return shareFile(blob, ltName(cur) + ".pdf"); })); };
+    q("word").onclick = function () { wordLetter(cur); };
+    q("print").onclick = function () {
+      var f = document.createElement("iframe"); f.style.cssText = "position:fixed;width:0;height:0;border:0;right:0;bottom:0"; document.body.appendChild(f);
+      var d = f.contentWindow.document; d.open(); d.write('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>' + esc(ltName(cur)) + '</title><link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap" rel="stylesheet"><style>' + LCSS + '</style></head><body>' + letterHTML(cur) + '</body></html>'); d.close();
+      setTimeout(function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) {} setTimeout(function () { f.remove(); }, 60000); }, 700);
+    };
+    LV.style.display = "flex"; try { history.pushState({ ltv: 1 }, ""); } catch (e) {}
+    draw(); LV.querySelector(".ltv-scroll").scrollTop = 0;
   }
+  function fitLV() { var pg = LV.querySelector(".ltv-page"), sh = LV.querySelector(".lt-sheet"); sh.style.zoom = 1; var w = sh.offsetWidth || 794; var z = Math.min(1, (LV.querySelector(".ltv-scroll").clientWidth - 24) / w); sh.style.zoom = z; pg.style.width = Math.round(w * z) + "px"; }
   // PDF للحفظ في Drive (html2canvas + jsPDF الموجودان في vendor)
   var libs = null;
   function loadLibs() {

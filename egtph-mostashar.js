@@ -380,11 +380,13 @@
         S.convs.forEach(function (c) { if (!r[c.id] && c.msgs.length) save(c.id); });
         S.convs.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
         try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
-        if (!busy) render();
+        if (!busy) { scrollMode = "keep"; render(); }
       }).catch(function () {});
     }
     function cur() { var c = S.convs.find(function (x) { return x.id === S.cur; }); if (!c) { c = { id: uid(), title: "محادثة جديدة", msgs: [], at: Date.now() }; S.convs.unshift(c); S.cur = c.id; } return c; }
+    var scrollMode = "bottom";
     function render() {
+      var prevTop = log.scrollTop, mode = scrollMode; scrollMode = "bottom";
       pick.innerHTML = '<option value="">— المحادثات السابقة (' + S.convs.length + ') —</option>' + S.convs.map(function (c) { return '<option value="' + c.id + '"' + (c.id === S.cur ? " selected" : "") + '>' + esc(c.title) + '</option>'; }).join("");
       var c = S.convs.find(function (x) { return x.id === S.cur; });
       if (!c || !c.msgs.length) {
@@ -403,7 +405,11 @@
       log.querySelectorAll("[data-c]").forEach(function (b) { b.onclick = function () { var t = c.msgs[+b.dataset.c].content; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { b.textContent = "✓"; }, function () { prompt("انسخ:", t); }); }; });
       log.querySelectorAll("[data-act]").forEach(function (b) { b.onclick = function () { if (opts.onAction) opts.onAction(b.dataset.act, b.dataset.arg); }; });
       log.querySelectorAll("[data-r]").forEach(function (b) { b.onclick = function () { c.msgs.pop(); go(c); }; });
-      log.scrollTop = log.scrollHeight;
+      // التمرير: أثناء الانتظار ← الأسفل؛ عند وصول الجواب ← بداية سؤالي ثم الجواب تحته (لا قفز إلى الأعلى)
+      if (mode === "keep") log.scrollTop = prevTop;
+      else if (mode === "answer") { var me = log.querySelectorAll(".egm-me"), q = me[me.length - 1]; log.scrollTop = q ? log.scrollTop + q.getBoundingClientRect().top - log.getBoundingClientRect().top - 8 : log.scrollHeight; }
+      else log.scrollTop = log.scrollHeight;
+      if (window.scrollY) window.scrollTo(0, 0);
     }
     function go(c) {
       busy = true; save(); render();
@@ -421,7 +427,7 @@
         c.msgs.forEach(function (x) { delete x.image; });
         c.msgs.push({ role: "assistant", content: d.content, html: d.html, provider: d.provider, sources: d.sources, acts: d.acts });
       }).catch(function (e) { c.msgs.push({ role: "assistant", content: e.message || "تعذر الاتصال", error: true }); })
-        .then(function () { busy = false; waitText = ""; c.at = Date.now(); save(c.id); render(); });
+        .then(function () { busy = false; waitText = ""; c.at = Date.now(); save(c.id); scrollMode = "answer"; render(); });
     }
     function send(text) {
       text = (text != null ? text : ta.value).trim();

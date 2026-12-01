@@ -8,7 +8,7 @@ var RX=new RegExp("("+keys.map(function(k){return k.replace(/[.*+?^${}()|[\]\\]/
 var SKIP={SCRIPT:1,STYLE:1,TEXTAREA:1,INPUT:1,TITLE:1,NOSCRIPT:1,SVG:1,svg:1};
 var STRIP={OPTION:1,SELECT:1};
 function svg(n){return '<svg class="egi egi-'+n+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+IC[n]+'</svg>';}
-function skipEl(el){for(var e=el;e&&e!==document.body;e=e.parentElement){if(SKIP[e.tagName]||e.isContentEditable)return true;var c=e.classList;if(c&&(c.contains("gdoc")||c.contains("egi")||c.contains("noicon")))return true;}return false;}
+function skipEl(el){for(var e=el;e&&e!==document.body;e=e.parentElement){if(SKIP[e.tagName]||e.isContentEditable)return true;var c=e.classList;if(c&&(c.contains("gdoc")||c.contains("egl")||c.contains("egi")||c.contains("noicon")))return true;}return false;}
 function doText(t){var s=t.nodeValue;RX.lastIndex=0;if(!s||!RX.test(s))return;var p=t.parentElement;if(!p||skipEl(p))return;RX.lastIndex=0;
   if(STRIP[p.tagName]){t.nodeValue=s.replace(RX,"");return;}
   var f=document.createDocumentFragment(),last=0,m;RX.lastIndex=0;
