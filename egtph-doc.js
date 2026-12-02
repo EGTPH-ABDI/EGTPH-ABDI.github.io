@@ -358,6 +358,9 @@ function docDates(text,kind,veh){const T=String(text||"").replace(/[٠-٩]/g,c=>
   if(!deb&&debL){deb=debL;fin=add(debL,1);why="تاريخ المراقبة في رقم المحضر";}
   if(!deb){let best=null;uniq.forEach(a=>uniq.forEach(b=>{if(a.s<b.s&&pairOK(a.s,b.s)){const sc=a.w+b.w+(dn(b.s)>dn(new Date().toISOString().slice(0,10))?1:0);if(!best||sc>best.sc)best={a:a.s,b:b.s,sc};}}));
     if(best){deb=best.a;fin=best.b;why="تاريخان متطابقان (سنة)";}}
+  if(!deb&&kind!=="ct"){/* تأمين بمدة غير معتادة (مثلاً 30/11 → 04/10): الأصغر = من، الأكبر = إلى، المدة 28 يوماً إلى سنة، وتُهمل تواريخ القرارات القديمة */let best=null;
+    uniq.forEach(a=>uniq.forEach(b=>{const g=dn(b.s)-dn(a.s);if(g>=28&&g<=366){const sc=a.w+b.w+(dn(b.s)>dn(todayS)?1:0)+g/1000;if(!best||sc>best.sc)best={a:a.s,b:b.s,sc};}}));
+    if(best){deb=best.a;fin=best.b;why="تاريخان: من / إلى";}}
   if(o.fin){/* الوثيقة الحالية: إن كان النص يحتوي نهايتها وبدايتها (أو لا شيء بعدها) فهي نفسها */const has=x=>uniq.some(c=>c.s===x);
     if(!deb&&has(o.fin)&&(has(o.deb)||!uniq.some(c=>dn(c.s)>dn(o.fin)+300))){deb=o.deb||"";fin=o.fin;why="نفس الوثيقة الحالية";}
     if(!deb){const r=uniq.find(c=>{const g=dn(c.s)-dn(o.fin);return g>=0&&g<=10;});if(r){deb=r.s;fin=kind==="ct"?add(r.s,1):add(r.s,1,-1);why="تجديد بعد "+o.fin.split("-").reverse().join("/");}}}

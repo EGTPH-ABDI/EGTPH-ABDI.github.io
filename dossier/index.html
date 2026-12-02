@@ -1050,8 +1050,9 @@ function suggest(notes){const t=ED.text||"";let h=notes.length?notes.join("<br>"
         if(same&&!same.deleted){h+=`توجد وثيقة من نفس النوع: سيتم <b>استبدالها</b> (القديمة إلى الأرشيف).<br>`;ED.id=same.id;ED.p=same;["Fr","Ar"].forEach(k=>$("#e"+k).value=same[k.toLowerCase()]||"");}}
       if(cat==="bilan"&&x.years.length&&!$("#eYear").value)$("#eYear").value=Math.max(...x.years.filter(y=>y<=new Date().getFullYear()));
       if(cat==="bilan")readCA();}
-    const v=validityIn(t);if(v){setV("eFin",v);h+=`تاريخ الصلاحية المقروء: <b>${fd(v)}</b><br>`;}
-    if(ds.length){setV("eDate",ds.filter(s=>s<=today()).pop()||"");if(!v){const fut=ds.filter(s=>s>today());if(fut.length)setV("eFin",fut[fut.length-1]);}h+=`التواريخ المقروءة: ${ds.map(fd).join("، ")}<br>`;}
+    const rg=/تأمين|assurance/i.test(t)&&window.EGTPHDoc?EGTPHDoc.docDates(t,"as",null):null;/* شهادة تأمين: من/إلى */
+    const v=rg&&rg.fin?rg.fin:validityIn(t);if(rg&&rg.deb){setV("eDate",rg.deb);}if(v){setV("eFin",v);h+=`تاريخ الصلاحية المقروء: <b>${fd(v)}</b><br>`;}
+    if(ds.length){if(!(rg&&rg.deb))setV("eDate",ds.filter(s=>s<=today()).pop()||"");if(!v){const fut=ds.filter(s=>s>today());if(fut.length)setV("eFin",fut[fut.length-1]);}h+=`التواريخ المقروءة: ${ds.map(fd).join("، ")}<br>`;}
     const c=$("#eCat")?$("#eCat").value:ED.cat;
     if(String(c).startsWith("abe")){const a=extractABE(t);setV("eTitle",a.proj_ar);setV("eOwA",a.owner_ar);setV("eAmt",a.amount);setV("eCtr",a.contract);setV("eDel",a.delay_n?a.delay_n+(a.delay_u==="mois"?" أشهر":" يوما"):"");
       if(a.contract_date)setV("eRY",a.contract_date.slice(0,4));if(a.reception)setV("eDate",a.reception);if(a.pipes)setV("ePip",a.pipes.map(x=>(x.dn?"Ø"+x.dn:"")+(x.mat?" "+x.mat:"")+": "+x.len).join(" ; "));
