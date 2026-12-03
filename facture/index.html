@@ -1254,8 +1254,9 @@ function renderClients(){
     const docs=clientDocs(cl.id);
     const tot=docs.reduce((s,d)=>s+docTotal(d,'net'),0);
     const source=cl.recoveryInfo?'<span class="client-source">🛟 Dossier complété depuis PDF de secours</span>':'';
-    c.innerHTML+=`<div class="client-card"><div class="client-info"><h4>${escHtml(cl.name)}</h4><p>📄 ${docs.length} document(s) &nbsp;|&nbsp; 💰 Net total: <strong>${fmt(tot)} DA</strong></p>${source}</div>
+    c.innerHTML+=`<div class="client-card"><div class="client-info"><h4>${escHtml(cl.name)}</h4><p>📄 ${docs.length} document(s) &nbsp;|&nbsp; 💰 Net total: <strong>${fmt(tot)} DA</strong> &nbsp;|&nbsp; ⏳ Non réglé: <strong style="color:#c0392b">${fmt(window.egClientSolde?egClientSolde(cl):0)} DA</strong></p>${source}</div>
     <div class="client-actions"><button class="btn btn-sm btn-outline" data-client-id="${escAttr(cl.id)}" onclick="openClientFile(this.dataset.clientId)">📁 Fiche client</button>
+    <button class="btn btn-sm btn-primary" data-client-id="${escAttr(cl.id)}" onclick="egReleve(this.dataset.clientId)">🧾 Relevé</button>
     <button class="btn btn-sm btn-outline" data-client-id="${escAttr(cl.id)}" onclick="viewClientDocs(this.dataset.clientId)">Voir Documents</button>
     <button class="btn btn-sm btn-danger" data-client-id="${escAttr(cl.id)}" onclick="deleteClient(this.dataset.clientId)">Supprimer</button></div></div>`;
   });
@@ -1277,7 +1278,7 @@ function openClientFile(cid){
   document.getElementById('clientFileContent').innerHTML=`<div class="client-file-head"><h3 id="clientFileTitle">📁 Fiche client - ${escHtml(cl.name)}</h3><p>Historique documentaire et synthèse financière du client.</p></div>${recovery}
     <div class="client-file-grid"><div class="client-file-stat">Documents<strong>${docs.length}</strong></div><div class="client-file-stat">Total H.T.<strong>${fmt(ht)} DA</strong></div><div class="client-file-stat">Acomptes<strong>${fmt(acc)} DA</strong></div><div class="client-file-stat">Net cumulé<strong>${fmt(net)} DA</strong></div></div>
     <div style="overflow:auto;"><table class="client-file-table"><thead><tr><th>Date</th><th>Type</th><th>N°</th><th>H.T.</th><th>Acomptes</th><th>Net</th><th>Source</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
-    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-outline" data-client-id="${escAttr(cid)}" onclick="closeClientFile();viewClientDocs(this.dataset.clientId)">Voir dans l’historique</button><button class="btn btn-outline" onclick="closeClientFile()">Fermer</button></div>`;
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-outline" data-client-id="${escAttr(cid)}" onclick="closeClientFile();viewClientDocs(this.dataset.clientId)">Voir dans l’historique</button><button class="btn btn-primary" data-client-id="${escAttr(cid)}" onclick="closeClientFile();egReleve(this.dataset.clientId)">🧾 Relevé / Règlements</button><button class="btn btn-outline" onclick="closeClientFile()">Fermer</button></div>`;
   document.getElementById('clientFileModal').classList.add('open');
 }
 function deleteClient(cid){
@@ -1988,6 +1989,79 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
   function auto(){if(_authToken())egRefreshGestionLinks(false);}
   setTimeout(auto,6000);setInterval(auto,300000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(auto,1500);});
+})();
+</script>
+
+<script id="egtph-releve-client">
+/* Relevé client (Fiche client) : Débit = factures / proformas / situations ; Crédit = avoirs + règlements ; Solde */
+(function(){
+  const A=v=>Array.isArray(v)?v:(v&&typeof v==='object'?Object.values(v):[]);
+  const E=v=>escHtml(v);const F=n=>fmt(Math.round((+n||0)*100)/100);
+  const fr=d=>d?String(d).split('-').reverse().join('/'):'';
+  function lines(cl){
+    const L=[];
+    clientDocs(cl.id).forEach(d=>{
+      const t=String(d.type||'').toUpperCase();if(t.indexOf('DEVIS')>=0)return;
+      const net=docTotal(d,'net');const it=A(d.items)[0]||{};
+      const lab=(t==='PROFORMA'?'PROFORMA':t.charAt(0)+t.slice(1).toLowerCase())+' N° '+(d.num||'')+(it.desig?' — '+String(it.desig).slice(0,45):'')+(A(d.items).length>1?' …':'');
+      if(t==='AVOIR')L.push({date:d.date,des:lab,ch:d.refInt||'',deb:0,cre:net,obs:'Avoir',doc:d.id});
+      else L.push({date:d.date,des:lab,ch:d.refInt||'',deb:net,cre:0,obs:t==='PROFORMA'?'Proforma':'',doc:d.id});
+    });
+    A(cl.reglements).forEach(r=>{if(r&&!r.deleted)L.push({date:r.date,des:r.des||'Règlement',ch:r.ch||'',deb:0,cre:+r.amount||0,obs:r.obs||'',reg:r.id});});
+    return L.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+  }
+  function calc(cl){const L=lines(cl);const si=+cl.soldeInitial||0;const deb=L.reduce((s,l)=>s+l.deb,0),cre=L.reduce((s,l)=>s+l.cre,0);return {L,si,deb,cre,solde:si+deb-cre};}
+  window.egClientSolde=c=>calc(c).solde;
+  window.egReleve=function(cid){
+    const cl=db.clients.find(c=>c.id===cid);if(!cl)return;
+    const {L,si,deb,cre,solde}=calc(cl);
+    const rows=L.map(l=>`<tr><td>${fr(l.date)}</td><td>${E(l.des)}</td><td>${E(l.ch)}</td><td class="n">${l.deb?F(l.deb):''}</td><td class="n">${l.cre?F(l.cre):''}</td><td>${E(l.obs)}${l.reg?` <button class="btn btn-sm btn-danger" onclick="egDelReg('${cid}','${l.reg}')">✕</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;color:#888">Aucune opération</td></tr>';
+    let m=document.getElementById('egReleveModal');
+    if(!m){m=document.createElement('div');m.id='egReleveModal';m.className='client-modal no-print open';m.onclick=e=>{if(e.target===m)m.remove();};document.body.appendChild(m);}
+    m.innerHTML=`<div class="client-modal-card" style="max-width:900px"><h3>🧾 Relevé — ${E(cl.name)}</h3>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0"><div class="client-file-stat">Solde initial<strong>${F(si)}</strong></div><div class="client-file-stat">Débit<strong>${F(deb)}</strong></div><div class="client-file-stat">Crédit<strong>${F(cre)}</strong></div><div class="client-file-stat">Solde (non réglé)<strong style="color:${solde>0?'#c0392b':'#1e6b3a'}">${F(solde)} DA</strong></div></div>
+      <div style="overflow:auto"><table class="client-file-table"><thead><tr><th>Date</th><th>Désignation</th><th>Chantier</th><th>Débit</th><th>Crédit</th><th>Observations</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <h4 style="margin:14px 0 6px">＋ Règlement (crédit)</h4>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px">
+        <input type="date" id="egr-d" value="${new Date().toISOString().slice(0,10)}"><input id="egr-des" placeholder="Ex: CHEQUE BNA N°..."><input id="egr-ch" placeholder="Chantier"><input id="egr-a" type="number" step="0.01" placeholder="Montant"><input id="egr-o" placeholder="Observations"></div>
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn-success" onclick="egAddReg('${cid}')">Ajouter le règlement</button>
+        <label style="font-size:.85rem">Solde initial <input id="egr-si" type="number" step="0.01" value="${si}" style="width:130px"> au <input id="egr-sid" type="date" value="${E(cl.soldeInitialDate||'')}"></label><button class="btn btn-outline" onclick="egSetSI('${cid}')">OK</button></div>
+      <div style="margin-top:12px;display:flex;gap:8px"><button class="btn btn-primary" onclick="egPrintReleve('${cid}')">🖨️ Imprimer la fiche client</button><button class="btn btn-outline" onclick="document.getElementById('egReleveModal').remove()">Fermer</button></div></div>`;
+  };
+  function touch(cl){cl._mod=nextMod();saveDB();}
+  window.egAddReg=function(cid){
+    const cl=db.clients.find(c=>c.id===cid);if(!cl)return;const g=id=>document.getElementById(id).value;
+    const a=parseFloat(g('egr-a'));if(!a){toast('Montant obligatoire','error');return;}
+    cl.reglements=A(cl.reglements);cl.reglements.push({id:'reg_'+Date.now(),date:g('egr-d'),des:g('egr-des').trim()||'Règlement',ch:g('egr-ch').trim(),amount:a,obs:g('egr-o').trim()});
+    touch(cl);toast('✅ Règlement ajouté','success');egReleve(cid);
+  };
+  window.egDelReg=function(cid,rid){
+    const cl=db.clients.find(c=>c.id===cid);if(!cl||!confirm('Supprimer ce règlement ?'))return;
+    const r=A(cl.reglements).find(x=>x.id===rid);if(r)r.deleted=true;touch(cl);egReleve(cid);
+  };
+  window.egSetSI=function(cid){
+    const cl=db.clients.find(c=>c.id===cid);if(!cl)return;
+    cl.soldeInitial=parseFloat(document.getElementById('egr-si').value)||0;cl.soldeInitialDate=document.getElementById('egr-sid').value||'';touch(cl);egReleve(cid);
+  };
+  window.egPrintReleve=function(cid){
+    const cl=db.clients.find(c=>c.id===cid);if(!cl)return;const co=db.company||{};
+    const {L,si,deb,cre,solde}=calc(cl);
+    const rows=L.map(l=>`<tr><td>${fr(l.date)}</td><td>${E(l.des)}</td><td>${E(l.ch)}</td><td class="n">${l.deb?F(l.deb):''}</td><td class="n">${l.cre?F(l.cre):''}</td><td>${E(l.obs)}</td></tr>`).join('');
+    const w=window.open('','_blank');
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Fiche client - ${E(cl.name)}</title><style>
+      body{font-family:Calibri,Arial,sans-serif;margin:28px;color:#111}.hd{display:flex;justify-content:space-between;align-items:flex-start}
+      .co b{font-size:22px}.co div{font-size:12px;color:#444}.tt{font-size:30px;font-weight:800;letter-spacing:1px}
+      .box{border:1.5px solid #333;padding:10px 14px;margin:16px 0;display:grid;grid-template-columns:110px 1fr 120px 1fr;gap:6px;font-size:14px}
+      table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #333;padding:6px 7px}th{background:#e6e6e6}
+      .n{text-align:right;white-space:nowrap}.tot td{font-weight:800;background:#efefef}@media print{body{margin:10mm}}</style></head><body>
+      <div class="hd"><div class="co"><b>${E(co.name||'')}</b><div>${E(co.addr||'')}</div></div><div class="tt">FICHE CLIENT</div></div>
+      <div class="box"><b>Nom :</b><b>${E(cl.name)}</b><b>Solde initial :</b><b>${F(si)}</b><b>Date :</b><span>${fr(cl.soldeInitialDate||'')||fr(new Date().toISOString().slice(0,10))}</span><b>Édité le :</b><span>${fr(new Date().toISOString().slice(0,10))}</span></div>
+      <table><thead><tr><th>Date</th><th>Désignation</th><th>Chantier</th><th>Débit</th><th>Crédit</th><th>Observations</th></tr></thead><tbody>${rows}
+      <tr class="tot"><td></td><td colspan="2" style="text-align:center;letter-spacing:4px">TOTAUX</td><td class="n">${F(deb)}</td><td class="n">${F(cre)}</td><td></td></tr>
+      <tr class="tot"><td colspan="3"></td><td style="text-align:center">SOLDE</td><td class="n">${F(solde)}</td><td>${solde>0?'Reste à payer':'Soldé'}</td></tr></tbody></table>
+      <script>setTimeout(()=>print(),400)<\/script></body></html>`);
+    w.document.close();
+  };
 })();
 </script>
 </body>
