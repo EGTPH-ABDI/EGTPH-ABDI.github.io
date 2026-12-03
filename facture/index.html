@@ -404,6 +404,9 @@ body .egr{--bg:#f6f7f3;--s1:#fff;--s2:#f1f4f1;--ln:#e4e8e3;--ln2:#d5dcd6;--tx:#1
 <summary class="btn btn-outline" style="list-style:none;cursor:pointer">⋯ Plus</summary>
 <div style="position:absolute;bottom:110%;right:0;z-index:60;background:#fff;border:1px solid #ccc;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:6px;display:flex;flex-direction:column;gap:4px;min-width:210px" onclick="if(event.target.tagName==='BUTTON')this.parentElement.removeAttribute('open')">
 <button class="btn btn-outline" onclick="saveAsNew()">🆕 Enregistrer sous</button>
+<button class="btn btn-outline" onclick="egImportGestion()">⬅️ Créer depuis la Gestion</button>
+<button class="btn btn-outline" onclick="egSendToGestion()">➡️ Envoyer vers la Gestion</button>
+<button class="btn btn-outline" onclick="egLinkGestion()">🔗 Lier / délier la Gestion</button>
 <button class="btn btn-outline" onclick="duplicateDoc()">📋 Dupliquer</button>
 <button class="btn btn-outline" onclick="cancelEdit()">↩️ Annuler les modifications</button>
 <button class="btn btn-outline" onclick="goBackHistory()">⬅️ Retour</button>
@@ -1966,6 +1969,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
   function rangeOf(g,link){
     const rec=arr(g.records).find(r=>r&&r.id===link.rec);if(!rec)return null;
     const st=arr(rec.settlementStages).filter(Boolean).sort((a,b)=>String(a.endDate).localeCompare(String(b.endDate)));
+    if(link.stage==='all')return {rec,from:'',to:'',name:'Tout le registre'};
     if(link.stage&&link.stage!=='current'){const s=st.find(x=>x.id===link.stage);return s?{rec,from:s.startDate,to:s.endDate,name:s.name}:null;}
     return {rec,from:st.length?addDay(st[st.length-1].endDate,1):'',to:'',name:'المرحلة الجارية'};
   }
@@ -2050,7 +2054,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
     function fillSt(){
       const rec=recs.find(r=>r.id===$('egl-rec').value);
       const st=rec?arr(rec.settlementStages).filter(Boolean).sort((a,b)=>String(a.endDate).localeCompare(String(b.endDate))):[];
-      $('egl-st').innerHTML=st.map(s=>'<option value="'+s.id+'"'+(cur.stage===s.id?' selected':'')+'>'+String(s.name).replace(/</g,'&lt;')+' ('+s.startDate+' → '+s.endDate+')</option>').join('')+'<option value="current"'+(cur.stage==='current'?' selected':'')+'>المرحلة الجارية (بعد آخر مرحلة معتمدة)</option>';
+      $('egl-st').innerHTML=st.map(s=>'<option value="'+s.id+'"'+(cur.stage===s.id?' selected':'')+'>'+String(s.name).replace(/</g,'&lt;')+' ('+s.startDate+' → '+s.endDate+')</option>').join('')+'<option value="current"'+(cur.stage==='current'?' selected':'')+'>المرحلة الجارية (بعد آخر مرحلة معتمدة)</option><option value="all"'+(cur.stage==='all'?' selected':'')+'>كل السجل</option>';
       showQ();
     }
     function showQ(){
@@ -2369,6 +2373,115 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
   // ouvrir sur l'accueil (sauf si un document est en cours d'édition)
   setTimeout(()=>{try{if(!db.currentDocId){const t=document.querySelector('.egx-hometab');switchTab('sec-home',t);egHome();}}catch(e){}},300);
   const _sd=window.saveDB;if(typeof _sd==='function'){window.saveDB=function(){const r=_sd.apply(this,arguments);try{if(document.getElementById('sec-home').classList.contains('active'))egHome();}catch(e){}return r;};}
+})();
+</script>
+
+<script id="egtph-gestion-bridge">
+/* Passerelle Facturation ⇄ Gestion (manuelle, à la demande) */
+(function(){
+  const URL0='https://egtph-abdi-youssouf-islam-default-rtdb.europe-west1.firebasedatabase.app/egtph_gp_v13_EGTPH-Chlef-2026-x7Kq94RvTzM3pWd8.json';
+  const A=v=>Array.isArray(v)?v:(v&&typeof v==='object'?Object.values(v):[]);
+  const H=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,9);
+  const addDay=(d,n)=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
+  const fr=d=>d?String(d).split('-').reverse().join('/'):'';
+  async function gz(txt){return btoa(String.fromCharCode(...new Uint8Array(await new Response(new Blob([txt]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer())).replace(/[\s\S]/g,c=>c));}
+  async function gzB64(txt){const buf=new Uint8Array(await new Response(new Blob([txt]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());let s='';for(let i=0;i<buf.length;i+=0x8000)s+=String.fromCharCode.apply(null,buf.subarray(i,i+0x8000));return btoa(s);}
+  async function unB64(b){const bin=Uint8Array.from(atob(b),c=>c.charCodeAt(0));return new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();}
+  async function writeG(mut){
+    const t=_authToken();if(!t)throw new Error('Connexion Firebase requise');
+    const u=URL0+'?auth='+encodeURIComponent(t);
+    const r=await fetch(u,{headers:{'X-Firebase-ETag':'true'}});if(!r.ok)throw new Error('Lecture Gestion impossible');
+    const et=r.headers.get('ETag');const d=await r.json();const x=JSON.parse(await unB64(d.gz));
+    const res=mut(x);const iso=new Date().toISOString();x.savedAt=iso;
+    const body=JSON.stringify({gz:await gzB64(JSON.stringify(x)),savedAt:iso,version:d.version||13});
+    const w=await fetch(u,{method:'PUT',headers:{'if-match':et},body});if(!w.ok)throw new Error(w.status===412?'La Gestion a changé, réessayez':'Écriture refusée');
+    return res;
+  }
+  function modal(title,html,onOk,okLabel){
+    const ov=document.createElement('div');ov.className='egr egr-ov';ov.onclick=e=>{if(e.target===ov)ov.remove();};
+    ov.innerHTML=`<div class="egr-sh" style="max-width:560px"><div class="egr-hd"><h3>${title}</h3><button class="egr-x">✕</button></div><div class="egr-bd"><div class="egr-card egr-f" style="display:flex;flex-direction:column;gap:8px">${html}</div></div><div class="egr-ft"><button class="egr-b" data-ok>${okLabel||'Valider'}</button><button class="egr-b sec" data-x>Annuler</button></div></div>`;
+    document.body.appendChild(ov);ov.querySelector('.egr-x').onclick=ov.querySelector('[data-x]').onclick=()=>ov.remove();
+    ov.querySelector('[data-ok]').onclick=async()=>{const b=ov.querySelector('[data-ok]');b.disabled=true;b.textContent='…';try{await onOk(ov);ov.remove();}catch(e){toast('⚠️ '+e.message,'error',6000);b.disabled=false;b.textContent=okLabel||'Valider';}};
+    ov.querySelectorAll('select,input').forEach(el=>{el.style.cssText+='width:100%;padding:10px;border:1px solid #d5dcd6;border-radius:10px;font:inherit';});
+    return ov;
+  }
+  const lab=t=>`<label style="font-size:13px;color:#5b6b67;font-weight:600">${t}</label>`;
+  function nextNum(type){
+    const y=new Date().getFullYear();const pf=/PROFORMA/i.test(type);const used=new Set(db.documents.map(d=>d&&d.num));
+    if(pf){let k=1;while(used.has('PF '+String(k).padStart(2,'0')+'/'+y))k++;return 'PF '+String(k).padStart(2,'0')+'/'+y;}
+    let mx=0;db.documents.forEach(d=>{const m=String(d&&d.num||'').match(/^(\d+)\/(\d{4})$/);if(m&&+m[2]===y)mx=Math.max(mx,+m[1]);});return (mx+1)+'/'+y;
+  }
+  // ---------- Gestion → Facture ----------
+  window.egImportGestion=async function(){
+    const g=await egLoadGestion(true);if(!g){toast('⚠️ Gestion inaccessible','error');return;}
+    const cl={};A(g.clients).forEach(c=>{if(c)cl[c.id]=c.name;});
+    const recs=A(g.records).filter(r=>r&&!r.deleted).sort((a,b)=>String(cl[a.clientId]).localeCompare(String(cl[b.clientId])));
+    const ov=modal('⬅️ Créer un document depuis la Gestion',
+      lab('Registre (client — registre)')+`<select id="gi-r">${recs.map(r=>`<option value="${r.id}">${H(cl[r.clientId]||'')} — ${H(r.name)}</option>`).join('')}</select>`+
+      lab('Période')+`<select id="gi-s"></select><div id="gi-q" style="background:#f1f4f1;border-radius:10px;padding:10px;font-size:13px"></div>`+
+      lab('Nom du client sur la facture')+`<input id="gi-c" list="gi-cl"><datalist id="gi-cl">${db.clients.map(c=>`<option value="${H(c.name)}">`).join('')}</datalist>`+
+      lab('Type')+`<select id="gi-t"><option>PROFORMA</option><option>FACTURE</option><option>SITUATION ACTUELLE</option></select>`+
+      `<label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="gi-l" checked style="width:auto"> Garder la quantité liée à la Gestion (mise à jour automatique)</label>`,
+      async(ov)=>{
+        const $=id=>ov.querySelector('#'+id);const rec=recs.find(r=>r.id===$('gi-r').value);const link={rec:rec.id,stage:$('gi-s').value};
+        const rg=window.__egRange(g,link);const mats=matsOf(g,rec,rg);if(!mats.length)throw new Error('Aucune quantité sur cette période');
+        const type=$('gi-t').value,name=($('gi-c').value||cl[rec.clientId]||'').trim();
+        const items=mats.map(m=>({desig:'Chargement et transport de matériaux : '+m.name,qty:String(m.q),unit:m.unit,pu:String(m.price),avancement:100}));
+        const per=rg.from||m0(mats)?(' (période du '+fr(rg.from||mats.first)+' au '+fr(rg.to||mats.last)+')'):'';
+        const d={id:'doc_'+Date.now()+'_'+Math.random().toString(36).slice(2,11),type,num:nextNum(type),date:new Date().toISOString().slice(0,10),clientName:name,refInt:rec.name,
+          payMode:'CHÈQUE OU VIREMENT',payRef:'',bank:'',payDate:'',tvaRate:(parseFloat(rec.tvaRate)||0)>0?'0.19':'0',garantieRate:'0',notes:'Projet : '+rec.name+per,items,deductions:[],
+          createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),_mod:nextMod()};
+        if($('gi-l').checked&&items.length===1)d.gLink={rec:rec.id,stage:link.stage,item:0,from:rg.from||''};
+        try{d.totals=calcTotals({items:d.items,deductions:d.deductions,tvaRate:d.tvaRate,garantieRate:d.garantieRate});}catch(e){}
+        db.documents.push(d);relinkFactClients();saveDB();loadDocById(d.id);
+        try{switchTab('sec-doc',document.querySelectorAll('.tab')[0]);}catch(e){}
+        toast('✅ '+d.num+' créé depuis la Gestion','success',5000);
+      },'Créer le document');
+    const $=id=>ov.querySelector('#'+id);
+    const fill=()=>{const rec=recs.find(r=>r.id===$('gi-r').value);const st=A(rec&&rec.settlementStages).filter(Boolean).sort((a,b)=>String(a.endDate).localeCompare(String(b.endDate)));
+      $('gi-s').innerHTML=st.map((x,i)=>`<option value="${x.id}">Phase ${i+1} — ${H(x.name)} (${fr(x.startDate)} → ${fr(x.endDate)})</option>`).join('')+`<option value="current">Phase ${st.length+1} — en cours</option><option value="all">Tout le registre</option>`;
+      if(!st.length)$('gi-s').value='all';$('gi-c').value=cl[rec.clientId]||'';showQ();};
+    const showQ=()=>{const rec=recs.find(r=>r.id===$('gi-r').value);const rg=window.__egRange(g,{rec:rec.id,stage:$('gi-s').value});const m=rg?matsOf(g,rec,rg):[];
+      $('gi-q').innerHTML=m.length?m.map(x=>`<b>${H(x.name)}</b> : ${x.q} ${H(x.unit)} × ${x.price} = <b>${fmt(x.q*x.price)}</b>`).join('<br>')+(m.first?`<br><span style="color:#8d9a96">du ${fr(m.first)} au ${fr(m.last)}</span>`:''):'Aucune quantité sur cette période';};
+    $('gi-r').onchange=fill;$('gi-s').onchange=showQ;fill();
+  };
+  function m0(m){return m&&m.first;}
+  function matsOf(g,rec,rg){
+    const pr=A(g.prices).filter(p=>p&&p.recordId===rec.id&&(p.type==='mat_def'||p.type==='unit_def'));const by={};let first='',last='';
+    A(g.entries).forEach(e=>{if(!e||e.recordId!==rec.id||e.deleted||e._deleted)return;if(rg.from&&e.date<rg.from)return;if(rg.to&&e.date>rg.to)return;
+      const k=e.materialId||e.unitId||'?';let q=e.type==='machine'?(parseFloat(e.hours)||0):Object.values(e.cols||{}).reduce((s,v)=>s+(parseFloat(v)||0),0);if(!q)return;
+      const p=pr.find(x=>x.id===k);by[k]=by[k]||{name:p?p.name:'—',price:e.unitPrice!=null&&e.unitPrice!==''?+e.unitPrice:(p?+p.price||0:0),unit:p&&p.priceUnit?p.priceUnit:(e.type==='machine'?'Heure':'Voyage'),q:0};by[k].q+=q;
+      if(!first||e.date<first)first=e.date;if(!last||e.date>last)last=e.date;});
+    const out=Object.values(by);out.first=first;out.last=last;return out;
+  }
+  // ---------- Facture → Gestion ----------
+  window.egSendToGestion=async function(){
+    const doc=db.documents.find(d=>d&&d.id===db.currentDocId);if(!doc){toast('Ouvrez ou enregistrez le document d\'abord','error');return;}
+    if(doc.gLink){toast('Ce document est déjà lié à la Gestion','error');return;}
+    const items=A(doc.items).filter(i=>(parseFloat(i.qty)||0)>0);if(!items.length){toast('Aucune quantité dans le document','error');return;}
+    const g=await egLoadGestion(true);const names=g?A(g.clients).map(c=>c&&c.name).filter(Boolean):[];
+    modal('➡️ Envoyer vers la Gestion',
+      `<div style="font-size:13px;line-height:1.7">Un <b>nouveau registre</b> sera créé dans la Gestion avec ${items.length} article(s) :<br>${items.map(i=>`• ${H(String(i.desig).slice(0,60))} — ${i.qty} × ${i.pu}`).join('<br>')}</div>`+
+      lab('Client dans la Gestion (existant ou nouveau)')+`<input id="gs-c" list="gs-cl" value="${H(doc.clientName||'')}"><datalist id="gs-cl">${names.map(n=>`<option value="${H(n)}">`).join('')}</datalist>`+
+      lab('Nom du registre')+`<input id="gs-n" value="${H(doc.refInt||doc.num||'')}">`+lab('Date des quantités')+`<input id="gs-d" type="date" value="${H(doc.date||new Date().toISOString().slice(0,10))}">`,
+      async(ov)=>{
+        const cname=ov.querySelector('#gs-c').value.trim(),rname=ov.querySelector('#gs-n').value.trim(),date=ov.querySelector('#gs-d').value;
+        if(!cname||!rname)throw new Error('Client et registre obligatoires');
+        const res=await writeG(x=>{
+          const now=Date.now(),iso=new Date().toISOString();let n=0;const st=o=>Object.assign(o,{createdAt:iso,_saved:iso,_mod:now+(n++),_uedit:now+(n++)+0.5});
+          x.clients=A(x.clients);x.records=A(x.records);x.prices=A(x.prices);x.entries=A(x.entries);
+          let c=x.clients.find(c=>c&&String(c.name).trim().toLowerCase()===cname.toLowerCase());
+          if(!c){c=st({id:rid(),name:cname,phone:'',address:'',note:'Créé depuis la facturation'});x.clients.push(c);}
+          const rec=st({id:'rec_'+rid(),clientId:c.id,name:rname,type:'trucks',startDate:date,note:'Depuis '+doc.type+' '+doc.num,settlementStages:[],stageSchema:1,tvaRate:(parseFloat(doc.tvaRate)||0)>0?19:0});x.records.push(rec);
+          items.forEach((it,i)=>{const m=st({id:rec.id+'_'+rid(),recordId:rec.id,type:'mat_def',name:String(it.desig).slice(0,50),price:parseFloat(it.pu)||0,priceUnit:it.unit||'رحلة',order:i,cls:''});x.prices.push(m);
+            x.entries.push(st({id:rid(),recordId:rec.id,type:'truck',date,materialId:m.id,cols:{['Facture '+doc.num]:parseFloat(it.qty)||0},dest:''}));});
+          return {rec:rec.id,client:c.name};
+        });
+        if(items.length===1){doc.gLink={rec:res.rec,stage:'all',item:0};doc._mod=nextMod();saveDB();}
+        toast('✅ Registre « '+rname+' » créé dans la Gestion ('+res.client+')','success',6000);
+      },'Envoyer');
+  };
 })();
 </script>
 </body>
