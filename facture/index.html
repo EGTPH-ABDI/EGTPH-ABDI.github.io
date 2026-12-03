@@ -323,7 +323,6 @@ body{background:white;margin:0;padding:0;-webkit-print-color-adjust:exact;print-
 <summary class="btn btn-outline" style="list-style:none;cursor:pointer">⋯ Plus</summary>
 <div style="position:absolute;bottom:110%;right:0;z-index:60;background:#fff;border:1px solid #ccc;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:6px;display:flex;flex-direction:column;gap:4px;min-width:210px" onclick="if(event.target.tagName==='BUTTON')this.parentElement.removeAttribute('open')">
 <button class="btn btn-outline" onclick="saveAsNew()">🆕 Enregistrer sous</button>
-<button class="btn btn-outline" onclick="egLinkGestion()">🔗 ربط الكميات ببرنامج التسيير</button>
 <button class="btn btn-outline" onclick="duplicateDoc()">📋 Dupliquer</button>
 <button class="btn btn-outline" onclick="cancelEdit()">↩️ Annuler les modifications</button>
 <button class="btn btn-outline" onclick="goBackHistory()">⬅️ Retour</button>
@@ -1870,6 +1869,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
 (function(){
   const G_PATH='/egtph_gp_v13_EGTPH-Chlef-2026-x7Kq94RvTzM3pWd8.json';
   let gCache=null,gAt=0;
+  const AUTO=[{rec:'rec_mpjqnqpgxina',baseDoc:'doc_1795559188178_zz2f142ge',item:0}];
   async function loadG(force){
     if(!force&&gCache&&Date.now()-gAt<60000)return gCache;
     const t=_authToken();if(!t)return null;
@@ -1900,10 +1900,38 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
   }
   window.egRefreshGestionLinks=async function(manual){
     try{
-      const docs=(db.documents||[]).filter(d=>d&&d.gLink&&d.gLink.rec);
-      if(!docs.length){if(manual)toast('لا توجد وثائق مربوطة');return;}
       const g=await loadG(!!manual);if(!g){if(manual)toast('⚠️ تعذرت قراءة برنامج التسيير','error');return;}
       let n=0;
+      // ربط تلقائي: سجل المعامرية فقط (حالياً)
+      AUTO.forEach(cfg=>{
+        const all=(db.documents||[]).filter(d=>d&&d.gLink&&d.gLink.rec===cfg.rec);
+        // تجميد وثيقة «المرحلة الجارية» عندما تُعتمد مرحلتها في التسيير
+        all.forEach(d=>{ if(d.gLink.stage==='current'&&d.gLink.from){
+          const rec=arr(g.records).find(r=>r&&r.id===cfg.rec);
+          const s=rec&&arr(rec.settlementStages).find(x=>x&&x.startDate===d.gLink.from);
+          if(s){d.gLink.stage=s.id;d._mod=nextMod();n++;}
+        }});
+        if(all.some(d=>d.gLink.stage==='current'))return;
+        const rg=rangeOf(g,{rec:cfg.rec,stage:'current'});if(!rg||!rg.from)return;
+        const r=qtyOf(g,rg);if(!r.q)return;
+        const base=(db.documents||[]).find(d=>d&&d.id===cfg.baseDoc);if(!base)return;
+        let k=1;const used=new Set((db.documents||[]).map(d=>d&&d.num));while(used.has('PF '+String(k).padStart(2,'0')+'/2026'))k++;
+        const nd=JSON.parse(JSON.stringify(base));
+        const stN=arr(rg.rec.settlementStages).filter(Boolean).length+1;
+        const ord=['','PREMIÈRE','DEUXIÈME','TROISIÈME','QUATRIÈME','CINQUIÈME','SIXIÈME'][stN]||(stN+'e');
+        const fr=x=>x?x.split('-').reverse().join('/'):'';
+        nd.id='doc_'+Date.now()+'_'+Math.random().toString(36).slice(2,11);
+        nd.num='PF '+String(k).padStart(2,'0')+'/2026';nd.date=new Date().toISOString().slice(0,10);
+        nd.createdAt=new Date().toISOString();nd.updatedAt=nd.createdAt;delete nd.payRef;delete nd.payDate;
+        nd.notes=String(base.notes||'').replace(/\(période[^)]*\)/,'').trim()+' — '+ord+' PHASE (période à partir du '+fr(rg.from)+')';
+        nd.items=[Object.assign({},arr(base.items)[cfg.item||0],{qty:String(r.q)})];
+        nd.gLink={rec:cfg.rec,stage:'current',item:0,from:rg.from,auto:true};
+        try{nd.totals=calcTotals({items:nd.items,deductions:nd.deductions,tvaRate:nd.tvaRate,garantieRate:nd.garantieRate});}catch(e){}
+        nd._mod=nextMod();db.documents.push(nd);try{relinkFactClients();}catch(e){}
+        n++;toast('🆕 أُنشئت '+nd.num+' للمرحلة الجديدة — المعامرية','success',5000);
+      });
+      const docs=(db.documents||[]).filter(d=>d&&d.gLink&&d.gLink.rec);
+      if(!docs.length){if(n)saveDB();return;}
       docs.forEach(d=>{
         const rg=rangeOf(g,d.gLink);if(!rg)return;
         const r=qtyOf(g,rg);const i=d.gLink.item||0;d.items=arr(d.items);if(!d.items[i])return;
