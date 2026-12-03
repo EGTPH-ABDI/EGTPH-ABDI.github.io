@@ -10245,12 +10245,11 @@ if (document.readyState === 'loading') {
     return `<div class="cp egtph-stage-panel" data-stage-panel="${escH(rec.id)}" style="margin:0 13px 12px;overflow:hidden">
       <div style="padding:9px 12px;background:linear-gradient(90deg,rgba(212,168,67,.14),rgba(79,142,247,.06));border-bottom:1px solid var(--bdr);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
         <div><div class="sh-t">📑 مراحل الأعمال</div><div style="font-size:9px;color:var(--tx3);margin-top:2px">فواصل لحساب الأعمال فقط: لا توقف الإدخال ولا تعيد ترقيم الرحلات ولا ترتبط بالدفعات.</div></div>
-        <div style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sec btn-sm" onclick="toggleRecordTVA('${rec.id}','${cid}')">${(parseFloat(rec.tvaRate)||0)>0?'✅ TVA '+(parseFloat(rec.tvaRate))+'% مفعّل':'＋ تفعيل TVA 19%'}</button><button class="btn btn-gold btn-sm" onclick="addRecordStage('${rec.id}','${cid}')">＋ اعتماد مرحلة</button></div>
+        <button class="btn btn-gold btn-sm" onclick="addRecordStage('${rec.id}','${cid}')">＋ اعتماد مرحلة</button>
       </div>
       <div style="padding:7px 12px;background:rgba(79,142,247,.055);border-bottom:1px solid var(--bdr);font-size:10px;color:var(--tx2)">ⓘ لا علاقة لهذه المراحل بالمحصّل أو المتبقي: حتى عند الحساب مع العميل دون تسديد، تبقى الدفعات والتسبيقات في قسم التحصيلات فقط.</div>
       ${rows || '<div style="padding:13px;color:var(--tx3);font-size:11px">لم تُعتمد أي مرحلة أعمال بعد. عند أول حساب للأعمال اختر «اعتماد مرحلة»، سمّها مثلاً «المرحلة الأولى» وحدد تاريخ النهاية. لا يلزم أن يكون العميل قد دفع.</div>'}
       ${currentHtml}
-      ${tvaHtml}
     </div>`;
   }
 
@@ -20175,31 +20174,4 @@ body.light-mode .tst{box-shadow:0 8px 24px rgba(0,0,0,.12)!important}
 </script>
 
 
-<script id="egtph-ht-ttc">
-/* حساب العميل: HT / TVA / TTC حسب كل سجل — أنت تختار أي سجل بالرسم */
-(function(){
-  function block(cid){
-    const recs=records.filter(r=>r&&r.clientId===cid);if(!recs.length)return '';
-    let tH=0,tT=0;
-    const rows=recs.map(r=>{const ht=(getRT(r.id)||{}).amount||0;const on=(parseFloat(r.tvaRate)||0)>0;const tva=on?ht*0.19:0;tH+=ht;tT+=tva;
-      return `<tr><td style="padding:8px 6px;font-weight:700">${esc(r.name)}</td>
-        <td style="padding:8px 6px;text-align:center"><button onclick="egHtTtcToggle('${r.id}','${cid}')" style="border:1px solid ${on?'#c9a84c':'var(--bdr)'};background:${on?'rgba(201,168,76,.15)':'transparent'};color:${on?'var(--gold2)':'var(--tx2)'};border-radius:999px;padding:4px 10px;font:inherit;font-size:11px;font-weight:800;cursor:pointer">${on?'TTC':'HT'}</button></td>
-        <td class="num" style="padding:8px 6px;text-align:left">${fDA(ht)}</td><td class="num" style="padding:8px 6px;text-align:left;color:var(--tx2)">${on?fDA(tva):'—'}</td><td class="num" style="padding:8px 6px;text-align:left;font-weight:800">${fDA(ht+tva)}</td></tr>`;}).join('');
-    const t=getCT(cid);const ttc=tH+tT;const rem=ttc-t.totalPaid;
-    return `<div id="eg-htttc" data-pane="acc" class="cp" style="margin:0 0 13px;padding:12px 14px;border:1px solid var(--bdr);border-radius:16px;background:var(--bg3)">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b style="font-size:14px">🧾 الحساب HT / TTC</b><span style="font-size:10px;color:var(--tx3)">اضغط على HT / TTC لتغيير السجل</span></div>
-      <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="color:var(--tx3);font-size:11px"><th style="text-align:right;padding:6px">السجل</th><th style="padding:6px">النوع</th><th style="text-align:left;padding:6px">HT</th><th style="text-align:left;padding:6px">TVA 19%</th><th style="text-align:left;padding:6px">TTC</th></tr></thead>
-      <tbody>${rows}<tr style="border-top:2px solid var(--bdr2);font-weight:900"><td style="padding:9px 6px" colspan="2">المجموع</td><td class="num" style="padding:9px 6px;text-align:left">${fDA(tH)}</td><td class="num" style="padding:9px 6px;text-align:left">${fDA(tT)}</td><td class="num" style="padding:9px 6px;text-align:left;color:var(--gold2)">${fDA(ttc)}</td></tr></tbody></table></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px">
-        <div style="background:var(--bg2);border:1px solid var(--bdr);border-radius:12px;padding:9px"><div style="font-size:10px;color:var(--tx3)">المستحق (HT+TTC)</div><div class="num" style="font-weight:900;font-size:13px">${fDA(ttc)}</div></div>
-        <div style="background:var(--bg2);border:1px solid var(--bdr);border-radius:12px;padding:9px"><div style="font-size:10px;color:var(--tx3)">المحصّل</div><div class="num" style="font-weight:900;font-size:13px;color:var(--green)">${fDA(t.totalPaid)}</div></div>
-        <div style="background:var(--bg2);border:1px solid var(--bdr);border-radius:12px;padding:9px"><div style="font-size:10px;color:var(--tx3)">${rem>=0?'المتبقي مع الرسم':'رصيد زائد'}</div><div class="num" style="font-weight:900;font-size:13px;color:${rem>0.005?'var(--red)':'var(--green)'}">${fDA(Math.abs(rem))}</div></div>
-      </div></div>`;
-  }
-  function inject(cid){try{const root=document.getElementById('content');if(!root)return;const old=document.getElementById('eg-htttc');if(old)old.remove();const h=root.querySelector(':scope > .cl-hdr')||root.querySelector('.cl-hdr');if(!h)return;h.insertAdjacentHTML('afterend',block(cid));}catch(e){console.warn(e);}}
-  const base=window.renderCD;
-  window.renderCD=function(cid){const r=base.apply(this,arguments);setTimeout(()=>inject(cid),80);return r;};
-  window.egHtTtcToggle=async function(rid,cid){const rec=records.find(r=>r.id===rid);if(!rec)return;rec.tvaRate=(parseFloat(rec.tvaRate)||0)>0?0:19;rec._saved=new Date().toISOString();const ok=await dbP('records',rec);if(!ok){T('فشل الحفظ','error');return;}try{scheduleAutoSaveFile();}catch(e){}inject(cid);T(rec.tvaRate?'✅ «'+rec.name+'» بالرسم TTC':'«'+rec.name+'» بدون رسم HT','success');};
-})();
-</script>
 </body></html>

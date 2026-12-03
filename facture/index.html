@@ -2133,12 +2133,13 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
     const L=[];
     clientDocs(cl.id).forEach(d=>{
       const t=String(d.type||'').toUpperCase();if(t.indexOf('DEVIS')>=0)return;
-      const net=docTotal(d,'net');const it=A(d.items)[0]||{};
+      const net0=docTotal(d,'net'),tvaA=docTotal(d,'tva');const tax=tvaA>0.005?taxMode(cl.id,d.id):'HT';const net=tax==='HT'?net0-tvaA:net0;const it=A(d.items)[0]||{};
       const lab=(t==='PROFORMA'?'PROFORMA':t.charAt(0)+t.slice(1).toLowerCase())+' N° '+(d.num||'')+(it.desig?' — '+String(it.desig).slice(0,45):'')+(A(d.items).length>1?' …':'');
       let ph='';
       if(d.gLink&&window.__egG&&window.__egRange){try{const rg=__egRange(__egG,d.gLink);if(rg){const st=A(rg.rec.settlementStages).filter(Boolean).sort((a,b)=>String(a.endDate).localeCompare(String(b.endDate)));const ix=d.gLink.stage==='current'?st.length+1:st.findIndex(x=>x.id===d.gLink.stage)+1;ph='Phase '+ix+(d.gLink.stage==='current'?' (en cours)':'')+' — du '+fr(rg.from)+(rg.to?' au '+fr(rg.to):'');}}catch(e){}}
-      if(t==='AVOIR')L.push({date:d.date,des:lab,ch:d.refInt||'',deb:0,cre:net,obs:'Avoir',doc:d.id,ph});
-      else L.push({date:d.date,des:lab,ch:d.refInt||'',deb:net,cre:0,obs:t==='PROFORMA'?'Proforma':'',doc:d.id,ph});
+      const tx={tax,hasTva:tvaA>0.005};
+      if(t==='AVOIR')L.push(Object.assign({date:d.date,des:lab,ch:d.refInt||'',deb:0,cre:net,obs:'Avoir',doc:d.id,ph},tx));
+      else L.push(Object.assign({date:d.date,des:lab,ch:d.refInt||'',deb:net,cre:0,obs:t==='PROFORMA'?'Proforma':'',doc:d.id,ph},tx));
     });
     // paiements enregistrés dans le programme de gestion pour les chantiers liés
     try{if(window.__egG){const recs=new Set(clientDocs(cl.id).filter(d=>d.gLink&&d.gLink.rec).map(d=>d.gLink.rec));
@@ -2170,12 +2171,16 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
 
   // ---- choix d'affichage : chantiers / non réglés ----
   const OPTS={};
+  function taxMode(cid,did){const o=OPTS[cid];if(o&&o.tax&&o.tax[did])return o.tax[did];if(o&&o.taxAll)return o.taxAll;return 'TTC';}
+  window.egSetTax=function(cid,did){const o=egOpt(cid);o.tax=o.tax||{};o.tax[did]=taxMode(cid,did)==='TTC'?'HT':'TTC';egReleve(cid,1);};
+  window.egSetTaxAll=function(cid,m){const o=egOpt(cid);o.taxAll=m;o.tax={};egReleve(cid,1);};
   window.egOpt=function(cid){const o=OPTS[cid]||(OPTS[cid]={ch:null,unpaid:false});o.on=!!(o.ch||o.unpaid);return o;};
   window.egFilter=function(L,o){if(!o.on)return L;return L.filter(l=>{if(!l.deb)return false;if(o.ch&&!o.ch.has(l.ch||'—'))return false;if(o.unpaid&&l.rest<0.01)return false;return true;});};
   window.egOptUI=function(cid,L){const o=egOpt(cid);const chs=[...new Set(L.filter(l=>l.deb).map(l=>l.ch||'—'))];
     const chip=(on,lab,js)=>`<span class="egr-tip ${on?'ok':''}" style="cursor:pointer;${on?'font-weight:600':''}" onclick="${js}">${on?'✔ ':''}${E(lab)}</span>`;
     return `<div class="egr-card"><h4>Afficher</h4><div class="egr-tips">${chip(!o.ch,'Tous les chantiers',`egSetCh('${cid}',null)`)}${chs.map((c,i)=>chip(o.ch&&o.ch.has(c),c,`egSetCh('${cid}',${i})`)).join('')}</div>
-      <div class="egr-tips" style="margin-top:8px">${chip(o.unpaid,'Non réglés uniquement',`egSetUnpaid('${cid}')`)}</div></div>`;};
+      <div class="egr-tips" style="margin-top:8px">${chip(o.unpaid,'Non réglés uniquement',`egSetUnpaid('${cid}')`)}</div>
+      <div class="egr-tips" style="margin-top:8px">${chip((o.taxAll||'TTC')==='TTC'&&!Object.keys(o.tax||{}).length,'Tout en TTC',`egSetTaxAll('${cid}','TTC')`)}${chip(o.taxAll==='HT'&&!Object.keys(o.tax||{}).length,'Tout en HT',`egSetTaxAll('${cid}','HT')`)}<span style="font-size:12px;color:#8d9a96;align-self:center">ou touchez HT / TTC sur chaque ligne</span></div></div>`;};
   window.egSetCh=function(cid,i){const o=egOpt(cid);if(i===null){o.ch=null;}else{const cl=db.clients.find(c=>c.id===cid);const chs=[...new Set(lines(cl).filter(l=>l.deb).map(l=>l.ch||'—'))];const c=chs[i];o.ch=o.ch||new Set();o.ch.has(c)?o.ch.delete(c):o.ch.add(c);if(!o.ch.size)o.ch=null;}egReleve(cid,1);};
   window.egSetUnpaid=function(cid){const o=egOpt(cid);o.unpaid=!o.unpaid;egReleve(cid,1);};
   function sheet(inner,fname){
@@ -2201,18 +2206,18 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
     let rows='',tot=0,paid=0;
     if(mode==='recap'){
       V.forEach(l=>{const d=db.documents.find(x=>x.id===l.doc);const its=A(d&&d.items);const tva=parseFloat(d&&d.tvaRate)||0;const num=String(d&&d.num||'').replace(/\/\d{4}$/,'');
-        const lab=t=>`${E(num)} – ${E(l.ch||'')}${t?' – '+E(t):''}${l.ph?' ('+E(l.ph)+')':''}`;
-        if(its.length>1&&its.length<=3&&!o.unpaid){its.forEach(it=>{const ht=(parseFloat(it.qty)||0)*(parseFloat(it.pu)||0)*((it.avancement==null?100:+it.avancement)/100);const v=ht*(1+tva);tot+=v;rows+=`<tr><td>${lab(String(it.desig||'').slice(0,60))}</td><td class="n">${F(v)}</td></tr>`;});}
+        const lab=t=>`${E(num)} – ${E(l.ch||'')}${t?' – '+E(t):''}${l.ph?' ('+E(l.ph)+')':''} <b>(${l.tax||'HT'})</b>`;
+        if(its.length>1&&its.length<=3&&!o.unpaid){its.forEach(it=>{const ht=(parseFloat(it.qty)||0)*(parseFloat(it.pu)||0)*((it.avancement==null?100:+it.avancement)/100);const v=ht*(l.tax==='HT'?1:1+tva);tot+=v;rows+=`<tr><td>${lab(String(it.desig||'').slice(0,60))}</td><td class="n">${F(v)}</td></tr>`;});}
         else{const v=o.unpaid?l.rest:l.deb;tot+=v;rows+=`<tr><td>${lab('')}</td><td class="n">${F(v)}</td></tr>`;}});
-      sheet(`<h2>${E(co.name||'')}</h2><div class="sub">Récapitulatif des montants TTC${o.unpaid?' restant dus':''} — Client : ${E(cl.name)}<br>${E(scope)} · arrêté au ${fr(new Date().toISOString().slice(0,10))}</div>
-        <table><thead><tr><th>Projet</th><th style="width:30%">Montant TTC (DA)</th></tr></thead><tbody>${rows||'<tr><td colspan=2 style="text-align:center">Aucun élément</td></tr>'}<tr class="tot"><td>TOTAL GÉNÉRAL TTC</td><td class="n">${F(tot)}</td></tr></tbody></table>`,fname);
+      sheet(`<h2>${E(co.name||'')}</h2><div class="sub">Récapitulatif des montants${o.unpaid?' restant dus':''} — Client : ${E(cl.name)}<br>${E(scope)} · arrêté au ${fr(new Date().toISOString().slice(0,10))}</div>
+        <table><thead><tr><th>Projet</th><th style="width:30%">Montant (DA)</th></tr></thead><tbody>${rows||'<tr><td colspan=2 style="text-align:center">Aucun élément</td></tr>'}<tr class="tot"><td>TOTAL GÉNÉRAL ${V.every(l=>l.tax==='TTC')?'TTC':(V.every(l=>(l.tax||'HT')==='HT')?'HT':'(HT + TTC)')}</td><td class="n">${F(tot)}</td></tr></tbody></table>`,fname);
       return;
     }
-    V.forEach((l,k)=>{tot+=l.deb;paid+=l.paid||0;rows+=`<tr><td style="text-align:center">${k+1}</td><td>${fr(l.date)}</td><td>${E(l.des)}${l.ph?'<br><i>'+E(l.ph)+'</i>':''}</td><td>${E(l.ch)}</td><td class="n">${F(l.deb)}</td><td class="n" style="font-weight:400">${F(l.paid||0)}</td><td class="n">${F(l.rest)}</td><td>${etatTxt(l)}</td></tr>`;});
+    V.forEach((l,k)=>{tot+=l.deb;paid+=l.paid||0;rows+=`<tr><td style="text-align:center">${k+1}</td><td>${fr(l.date)}</td><td>${E(l.des)} <b>(${l.tax||'HT'})</b>${l.ph?'<br><i>'+E(l.ph)+'</i>':''}</td><td>${E(l.ch)}</td><td class="n">${F(l.deb)}</td><td class="n" style="font-weight:400">${F(l.paid||0)}</td><td class="n">${F(l.rest)}</td><td>${etatTxt(l)}</td></tr>`;});
     let words='';try{const ab=Math.round((tot-paid)*100);words=numToWords(Math.floor(ab/100))+' DINARS ALGÉRIENS'+(ab%100?' ET '+(ab%100)+' CENTIMES':'');}catch(e){}
     sheet(`<div style="display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:8px"><div><b style="font-size:20px">${E(co.name||'')}</b><div style="font-size:11.5px">${E(co.addr||'')}</div></div><div style="text-align:right"><b style="font-size:26px">FICHE CLIENT</b><div style="font-size:12px">Arrêtée au ${fr(new Date().toISOString().slice(0,10))}</div></div></div>
       <p style="font-size:14px"><b>Client :</b> ${E(cl.name)} &nbsp; · &nbsp; <b>Sélection :</b> ${E(scope)}${o.unpaid?' — non réglés uniquement':''}</p>
-      <table style="font-size:12.5px"><thead><tr><th>N°</th><th>Date</th><th>Désignation</th><th>Chantier</th><th>Montant TTC</th><th>Réglé</th><th>Reste</th><th>État</th></tr></thead><tbody>${rows}
+      <table style="font-size:12.5px"><thead><tr><th>N°</th><th>Date</th><th>Désignation</th><th>Chantier</th><th>Montant</th><th>Réglé</th><th>Reste</th><th>État</th></tr></thead><tbody>${rows}
       <tr class="tot"><td colspan="4" style="text-align:center">TOTAUX</td><td class="n">${F(tot)}</td><td class="n">${F(paid)}</td><td class="n">${F(tot-paid)}</td><td></td></tr></tbody></table>
       <div style="border:2px solid #000;padding:9px 12px;margin-top:12px;display:flex;justify-content:space-between;font-weight:800"><span>RESTE À PAYER</span><span>${F(tot-paid)} DA</span></div>
       ${words?`<div class="w">Arrêtée à la somme de : ${E(words)}</div>`:''}<div class="sig"><span>Le client</span><span>Signature et cachet</span></div>`,fname);
@@ -2250,13 +2255,13 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
     const age=`<div class="egr-age">${['a','b','c','d'].map((k,j)=>`<i style="width:${tb[k]/tt*100}%;background:${cols[j]}"></i>`).join('')}</div>
       <div class="egr-leg">${['0–30 j','31–60 j','61–90 j','+90 j'].map((t,j)=>`<div><em style="background:${cols[j]}"></em>${t}<b>${F(tb['abcd'[j]])}</b></div>`).join('')}</div>`;
     let run=si;const OP=egOpt(cid);const LV=egFilter(L,OP);
-    const rows=LV.map(l=>{run+=l.deb-(OP.on?(l.paid||0):l.cre);return `<div class="egr-op ${l.cre?'cr':''}"><div class="egr-op1"><span class="d">${fr(l.date)}</span>${pill(l)}</div><div class="egr-op2"><div class="egr-opt"><b>${E(l.des)}</b>${l.ph?`<span class="sub" style="color:#0f766e;font-weight:600">◆ ${E(l.ph)}</span>`:''}${l.ch?`<span class="sub">📍 ${E(l.ch)}</span>`:''}${l.obs&&l.obs!=='Proforma'?`<span class="sub">${E(l.obs)}</span>`:''}${l.etat==='PARTIEL'?`<span class="sub">Reste : ${F(l.rest)}</span>`:''}</div><div class="egr-opa"><b class="${l.cre?'c':''}">${l.cre?'− '+F(l.cre):'+ '+F(l.deb)}</b><span class="sub">Solde ${F(run)}</span></div></div><div class="egr-op3">${l.doc?`<button class="egr-b sec sm" onclick="document.getElementById('egReleveModal').remove();loadDocById('${l.doc}')">Ouvrir</button>`:''}${l.reg?`<button class="egr-b sec sm" onclick="egDelReg('${cid}','${l.reg}')">Supprimer</button>`:''}</div></div>`;}).join('')||'<div class="egr-card" style="text-align:center;color:#8a8a86">Aucune opération</div>';
+    const rows=LV.map(l=>{run+=l.deb-(OP.on?(l.paid||0):l.cre);return `<div class="egr-op ${l.cre?'cr':''}"><div class="egr-op1"><span class="d">${fr(l.date)}</span><span style="display:flex;gap:6px;align-items:center">${l.hasTva?`<button class="egr-b sec sm" style="padding:3px 9px;font-weight:800;${l.tax==='TTC'?'border-color:#0f766e!important;color:#0f766e!important':''}" onclick="egSetTax('${cid}','${l.doc}')">${l.tax}</button>`:(l.deb?'<span class="egr-p cr">HT</span>':'')}${pill(l)}</span></div><div class="egr-op2"><div class="egr-opt"><b>${E(l.des)}</b>${l.ph?`<span class="sub" style="color:#0f766e;font-weight:600">◆ ${E(l.ph)}</span>`:''}${l.ch?`<span class="sub">📍 ${E(l.ch)}</span>`:''}${l.obs&&l.obs!=='Proforma'?`<span class="sub">${E(l.obs)}</span>`:''}${l.etat==='PARTIEL'?`<span class="sub">Reste : ${F(l.rest)}</span>`:''}</div><div class="egr-opa"><b class="${l.cre?'c':''}">${l.cre?'− '+F(l.cre):'+ '+F(l.deb)}</b><span class="sub">Solde ${F(run)}</span></div></div><div class="egr-op3">${l.doc?`<button class="egr-b sec sm" onclick="document.getElementById('egReleveModal').remove();loadDocById('${l.doc}')">Ouvrir</button>`:''}${l.reg?`<button class="egr-b sec sm" onclick="egDelReg('${cid}','${l.reg}')">Supprimer</button>`:''}</div></div>`;}).join('')||'<div class="egr-card" style="text-align:center;color:#8a8a86">Aucune opération</div>';
     let m=document.getElementById('egReleveModal');if(m)m.remove();
     m=document.createElement('div');m.id='egReleveModal';m.className='egr egr-ov no-print';m.onclick=e=>{if(e.target===m)m.remove();};document.body.appendChild(m);
     m.innerHTML=`<div class="egr-sh" dir="ltr">
       <div class="egr-hd"><h3>${E(cl.name)}<small>Fiche client · relevé au ${fr(new Date().toISOString().slice(0,10))}</small></h3><button class="egr-x" onclick="document.getElementById('egReleveModal').remove()">✕</button></div>
       <div class="egr-bd">
-        ${(()=>{const OP=egOpt(cid);if(!OP.on)return `<div class="egr-kpis"><div class="egr-k main"><span>${solde<0?'Avance du client':'Reste à payer'}</span><b>${F(Math.abs(solde))} DA</b></div><div class="egr-k"><span>Total facturé (débit)</span><b>${F(deb)}</b></div><div class="egr-k"><span>Total réglé (crédit)</span><b>${F(cre)}</b></div><div class="egr-k"><span>Solde initial</span><b>${F(si)}</b></div></div>`;const V=egFilter(L,OP),d=V.reduce((a,l)=>a+l.deb,0),pd=V.reduce((a,l)=>a+(l.paid||0),0);return `<div class="egr-kpis"><div class="egr-k main"><span>Reste (sélection)</span><b>${F(d-pd)} DA</b></div><div class="egr-k"><span>Montant TTC (sélection)</span><b>${F(d)}</b></div><div class="egr-k"><span>Réglé (sélection)</span><b>${F(pd)}</b></div><div class="egr-k"><span>Solde total du client</span><b>${F(solde)}</b></div></div>`;})()}
+        ${(()=>{const OP=egOpt(cid);if(!OP.on)return `<div class="egr-kpis"><div class="egr-k main"><span>${solde<0?'Avance du client':'Reste à payer'}</span><b>${F(Math.abs(solde))} DA</b></div><div class="egr-k"><span>Total facturé (débit)</span><b>${F(deb)}</b></div><div class="egr-k"><span>Total réglé (crédit)</span><b>${F(cre)}</b></div><div class="egr-k"><span>Solde initial</span><b>${F(si)}</b></div></div>`;const V=egFilter(L,OP),d=V.reduce((a,l)=>a+l.deb,0),pd=V.reduce((a,l)=>a+(l.paid||0),0);return `<div class="egr-kpis"><div class="egr-k main"><span>Reste (sélection)</span><b>${F(d-pd)} DA</b></div><div class="egr-k"><span>Montant (sélection)</span><b>${F(d)}</b></div><div class="egr-k"><span>Réglé (sélection)</span><b>${F(pd)}</b></div><div class="egr-k"><span>Solde total du client</span><b>${F(solde)}</b></div></div>`;})()}
         <div class="egr-tips">${tips.map(t=>`<span class="egr-tip ${t[0]}">${t[1]}</span>`).join('')}</div>
         ${C.open.length?`<div class="egr-card"><h4>Ancienneté des sommes dues</h4>${age}</div>`:''}
         ${egOptUI(cid,L)}<div class="egr-card" style="padding:4px 0"><h4 style="padding:10px 14px 0">Opérations</h4>${rows}</div>
@@ -2265,7 +2270,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
           <div style="margin-top:10px"><button class="egr-b" onclick="egAddReg('${cid}')">Ajouter le règlement</button></div></div>
         <div class="egr-card"><h4>Solde initial (report)</h4><div class="egr-f"><input id="egr-si" type="number" step="0.01" value="${si}"><input id="egr-sid" type="date" value="${E(cl.soldeInitialDate||'')}"></div><div style="margin-top:10px"><button class="egr-b sec" onclick="egSetSI('${cid}')">Enregistrer</button></div></div>
       </div>
-      <div class="egr-ft"><button class="egr-b" onclick="egOpt('${cid}').on?egPrintSel('${cid}','detail'):egPrintReleve('${cid}')">🖨️ Fiche client</button><button class="egr-b sec" onclick="egPrintSel('${cid}','recap')">📋 Récapitulatif TTC</button><button class="egr-b sec" onclick="document.getElementById('egReleveModal').remove()">Fermer</button></div></div>`;
+      <div class="egr-ft"><button class="egr-b" onclick="egOpt('${cid}').on?egPrintSel('${cid}','detail'):egPrintReleve('${cid}')">🖨️ Fiche client</button><button class="egr-b sec" onclick="egPrintSel('${cid}','recap')">📋 Récapitulatif</button><button class="egr-b sec" onclick="document.getElementById('egReleveModal').remove()">Fermer</button></div></div>`;
   };
   function touch(cl){cl._mod=nextMod();saveDB();}
   window.egAddReg=function(cid){
@@ -2430,7 +2435,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
         const items=mats.map(m=>({desig:'Chargement et transport de matériaux : '+m.name,qty:String(m.q),unit:m.unit,pu:String(m.price),avancement:100}));
         const per=rg.from||m0(mats)?(' (période du '+fr(rg.from||mats.first)+' au '+fr(rg.to||mats.last)+')'):'';
         const d={id:'doc_'+Date.now()+'_'+Math.random().toString(36).slice(2,11),type,num:nextNum(type),date:new Date().toISOString().slice(0,10),clientName:name,refInt:rec.name,
-          payMode:'CHÈQUE OU VIREMENT',payRef:'',bank:'',payDate:'',tvaRate:(parseFloat(rec.tvaRate)||0)>0?'0.19':'0',garantieRate:'0',notes:'Projet : '+rec.name+per,items,deductions:[],
+          payMode:'CHÈQUE OU VIREMENT',payRef:'',bank:'',payDate:'',tvaRate:'0.19',garantieRate:'0',notes:'Projet : '+rec.name+per,items,deductions:[],
           createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),_mod:nextMod()};
         if($('gi-l').checked&&items.length===1)d.gLink={rec:rec.id,stage:link.stage,item:0,from:rg.from||''};
         try{d.totals=calcTotals({items:d.items,deductions:d.deductions,tvaRate:d.tvaRate,garantieRate:d.garantieRate});}catch(e){}
@@ -2473,7 +2478,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
           x.clients=A(x.clients);x.records=A(x.records);x.prices=A(x.prices);x.entries=A(x.entries);
           let c=x.clients.find(c=>c&&String(c.name).trim().toLowerCase()===cname.toLowerCase());
           if(!c){c=st({id:rid(),name:cname,phone:'',address:'',note:'Créé depuis la facturation'});x.clients.push(c);}
-          const rec=st({id:'rec_'+rid(),clientId:c.id,name:rname,type:'trucks',startDate:date,note:'Depuis '+doc.type+' '+doc.num,settlementStages:[],stageSchema:1,tvaRate:(parseFloat(doc.tvaRate)||0)>0?19:0});x.records.push(rec);
+          const rec=st({id:'rec_'+rid(),clientId:c.id,name:rname,type:'trucks',startDate:date,note:'Depuis '+doc.type+' '+doc.num,settlementStages:[],stageSchema:1});x.records.push(rec);
           items.forEach((it,i)=>{const m=st({id:rec.id+'_'+rid(),recordId:rec.id,type:'mat_def',name:String(it.desig).slice(0,50),price:parseFloat(it.pu)||0,priceUnit:it.unit||'رحلة',order:i,cls:''});x.prices.push(m);
             x.entries.push(st({id:rid(),recordId:rec.id,type:'truck',date,materialId:m.id,cols:{['Facture '+doc.num]:parseFloat(it.qty)||0},dest:''}));});
           return {rec:rec.id,client:c.name};
