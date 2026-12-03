@@ -2046,19 +2046,35 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
   window.egPrintReleve=function(cid){
     const cl=db.clients.find(c=>c.id===cid);if(!cl)return;const co=db.company||{};
     const {L,si,deb,cre,solde}=calc(cl);
-    const rows=L.map(l=>`<tr><td>${fr(l.date)}</td><td>${E(l.des)}</td><td>${E(l.ch)}</td><td class="n">${l.deb?F(l.deb):''}</td><td class="n">${l.cre?F(l.cre):''}</td><td>${E(l.obs)}</td></tr>`).join('');
+    let run=si;
+    const rows=L.map((l,k)=>{run+=l.deb-l.cre;return `<tr><td class="c">${k+1}</td><td class="c">${fr(l.date)}</td><td>${E(l.des)}</td><td>${E(l.ch)}</td><td class="n">${l.deb?F(l.deb):''}</td><td class="n">${l.cre?F(l.cre):''}</td><td class="n b">${F(run)}</td><td>${E(l.obs)}</td></tr>`;}).join('');
+    // récap par chantier
+    const byCh={};L.forEach(l=>{const k=l.ch||'—';byCh[k]=byCh[k]||{d:0,c:0};byCh[k].d+=l.deb;byCh[k].c+=l.cre;});
+    const rec=Object.keys(byCh).map(k=>`<tr><td>${E(k)}</td><td class="n">${F(byCh[k].d)}</td><td class="n">${F(byCh[k].c)}</td><td class="n b">${F(byCh[k].d-byCh[k].c)}</td></tr>`).join('');
+    const legal=[co.rc&&'RC : '+co.rc,co.nif&&'NIF : '+co.nif,co.nis&&'NIS : '+co.nis].filter(Boolean).join(' — ');
+    let words='';try{const ab=Math.round(Math.abs(solde)*100);words=numToWords(Math.floor(ab/100))+' DINARS ALGÉRIENS'+(ab%100?' ET '+(ab%100)+' CENTIMES':'');}catch(e){}
+    const today=fr(new Date().toISOString().slice(0,10));
     const w=window.open('','_blank');
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Fiche client - ${E(cl.name)}</title><style>
-      body{font-family:Calibri,Arial,sans-serif;margin:28px;color:#111}.hd{display:flex;justify-content:space-between;align-items:flex-start}
-      .co b{font-size:22px}.co div{font-size:12px;color:#444}.tt{font-size:30px;font-weight:800;letter-spacing:1px}
-      .box{border:1.5px solid #333;padding:10px 14px;margin:16px 0;display:grid;grid-template-columns:110px 1fr 120px 1fr;gap:6px;font-size:14px}
-      table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #333;padding:6px 7px}th{background:#e6e6e6}
-      .n{text-align:right;white-space:nowrap}.tot td{font-weight:800;background:#efefef}@media print{body{margin:10mm}}</style></head><body>
-      <div class="hd"><div class="co"><b>${E(co.name||'')}</b><div>${E(co.addr||'')}</div></div><div class="tt">FICHE CLIENT</div></div>
-      <div class="box"><b>Nom :</b><b>${E(cl.name)}</b><b>Solde initial :</b><b>${F(si)}</b><b>Date :</b><span>${fr(cl.soldeInitialDate||'')||fr(new Date().toISOString().slice(0,10))}</span><b>Édité le :</b><span>${fr(new Date().toISOString().slice(0,10))}</span></div>
-      <table><thead><tr><th>Date</th><th>Désignation</th><th>Chantier</th><th>Débit</th><th>Crédit</th><th>Observations</th></tr></thead><tbody>${rows}
-      <tr class="tot"><td></td><td colspan="2" style="text-align:center;letter-spacing:4px">TOTAUX</td><td class="n">${F(deb)}</td><td class="n">${F(cre)}</td><td></td></tr>
-      <tr class="tot"><td colspan="3"></td><td style="text-align:center">SOLDE</td><td class="n">${F(solde)}</td><td>${solde>0?'Reste à payer':'Soldé'}</td></tr></tbody></table>
+      body{font-family:Calibri,Arial,sans-serif;margin:24px;color:#000}
+      .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #000;padding-bottom:8px}
+      .co b{font-size:20px}.co div{font-size:11.5px}.tt{text-align:right}.tt b{font-size:26px;letter-spacing:1px;display:block}.tt span{font-size:12px}
+      .box{border:1.5px solid #000;padding:9px 12px;margin:14px 0;display:grid;grid-template-columns:120px 1fr 120px 1fr;gap:5px 8px;font-size:13.5px}
+      table{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:12px}th,td{border:1px solid #000;padding:5px 6px}th{background:#ddd}
+      .n{text-align:right;white-space:nowrap}.c{text-align:center}.b{font-weight:700}.tot td{font-weight:800;background:#eee}
+      .sol{border:2px solid #000;padding:9px 12px;font-size:14px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+      .w{font-style:italic;font-size:12.5px;margin-top:6px}.sig{display:flex;justify-content:space-between;margin-top:34px;font-size:13px;font-weight:700}
+      h4{margin:10px 0 5px;font-size:13px}@media print{body{margin:9mm}}</style></head><body>
+      <div class="hd"><div class="co"><b>${E(co.name||'')}</b><div>${E(co.addr||'')}</div><div>${E(legal)}</div></div><div class="tt"><b>FICHE CLIENT</b><span>Relevé de compte arrêté au ${today}</span></div></div>
+      <div class="box"><b>Client :</b><b>${E(cl.name)}</b><b>Solde initial :</b><span>${F(si)} DA${cl.soldeInitialDate?' au '+fr(cl.soldeInitialDate):''}</span>
+        <b>Opérations :</b><span>${L.length}</span><b>Période :</b><span>${L.length?fr(L[0].date)+' → '+fr(L[L.length-1].date):'—'}</span></div>
+      <table><thead><tr><th>N°</th><th>Date</th><th>Désignation</th><th>Chantier</th><th>Débit</th><th>Crédit</th><th>Solde</th><th>Observations</th></tr></thead><tbody>
+      <tr><td></td><td></td><td class="b">Solde initial</td><td></td><td></td><td></td><td class="n b">${F(si)}</td><td></td></tr>${rows}
+      <tr class="tot"><td colspan="4" class="c" style="letter-spacing:4px">TOTAUX</td><td class="n">${F(deb)}</td><td class="n">${F(cre)}</td><td class="n">${F(solde)}</td><td></td></tr></tbody></table>
+      ${Object.keys(byCh).length>1?`<h4>Récapitulatif par chantier</h4><table><thead><tr><th>Chantier</th><th>Débit</th><th>Crédit</th><th>Reste</th></tr></thead><tbody>${rec}</tbody></table>`:''}
+      <div class="sol"><b>${solde>0?'RESTE À PAYER PAR LE CLIENT':(solde<0?'AVANCE DU CLIENT (CRÉDITEUR)':'COMPTE SOLDÉ')}</b><b>${F(Math.abs(solde))} DA</b></div>
+      ${words?`<div class="w">Arrêté le présent relevé à la somme de : ${E(words)}</div>`:''}
+      <div class="sig"><span>Le client</span><span>Signature et cachet</span></div>
       <script>setTimeout(()=>print(),400)<\/script></body></html>`);
     w.document.close();
   };
