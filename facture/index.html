@@ -2010,16 +2010,53 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
     A(cl.reglements).forEach(r=>{if(r&&!r.deleted)L.push({date:r.date,des:r.des||'Règlement',ch:r.ch||'',deb:0,cre:+r.amount||0,obs:r.obs||'',reg:r.id});});
     return L.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
   }
-  function calc(cl){const L=lines(cl);const si=+cl.soldeInitial||0;const deb=L.reduce((s,l)=>s+l.deb,0),cre=L.reduce((s,l)=>s+l.cre,0);return {L,si,deb,cre,solde:si+deb-cre};}
+  const DAY=86400000;const ageOf=d=>d?Math.max(0,Math.floor((Date.now()-Date.parse(d+'T12:00:00'))/DAY)):0;
+  function calc(cl){
+    const L=lines(cl);const si=+cl.soldeInitial||0;
+    const deb=L.reduce((s,l)=>s+l.deb,0),cre=L.reduce((s,l)=>s+l.cre,0);
+    // imputation automatique des crédits sur les dettes les plus anciennes (FIFO)
+    let pool=cre-(si<0?-si:0); let siRest=si>0?si:0; const a=Math.min(siRest,Math.max(0,pool));siRest-=a;pool-=a;
+    L.forEach(l=>{if(!l.deb)return;const p=Math.max(0,Math.min(l.deb,pool));pool-=p;l.paid=p;l.rest=l.deb-p;l.age=ageOf(l.date);
+      l.etat=l.rest<0.01?'PAYÉ':(p>0.01?'PARTIEL':'IMPAYÉ');});
+    const open=L.filter(l=>l.deb&&l.rest>=0.01);
+    const lastReg=L.filter(l=>l.cre&&l.reg).map(l=>l.date).sort().pop()||'';
+    const oldest=open.slice().sort((x,y)=>String(x.date).localeCompare(String(y.date)))[0]||null;
+    const buckets={a:0,b:0,c:0,d:0};open.forEach(l=>{const k=l.age<=30?'a':l.age<=60?'b':l.age<=90?'c':'d';buckets[k]+=l.rest;});
+    return {L,si,deb,cre,solde:si+deb-cre,open,lastReg,oldest,buckets,siRest};
+  }
+  const etatTxt=l=>!l.deb?'':(l.etat==='PAYÉ'?'✔ Payé':l.etat==='PARTIEL'?'◐ Partiel — reste '+F(l.rest):'✖ Impayé — '+l.age+' j');
   window.egClientSolde=c=>calc(c).solde;
+  const _rc=window.renderClients;
+  window.renderClients=function(){
+    _rc();
+    try{
+      const box=document.getElementById('clientsListContainer');if(!box)return;
+      const all=db.clients.map(c=>({c,k:calc(c)}));
+      const tot=all.reduce((s,x)=>s+Math.max(0,x.k.solde),0);
+      const deb=all.filter(x=>x.k.solde>0.01).sort((a,b)=>b.k.solde-a.k.solde);
+      const late=all.reduce((s,x)=>s+x.k.buckets.c+x.k.buckets.d,0);
+      const top=deb.slice(0,3).map(x=>`<a href="#" onclick="egReleve('${x.c.id}');return false">${E(x.c.name)}</a> : <b>${F(x.k.solde)}</b>`).join(' · ');
+      box.insertAdjacentHTML('afterbegin',`<div style="border:1px solid #cdd8e5;background:#f6f9fc;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:.88rem;line-height:1.8"><b>📊 Synthèse créances</b><br>Total non réglé : <b style="color:#c0392b">${F(tot)} DA</b> · Clients débiteurs : <b>${deb.length}</b> · Dû depuis +60 j : <b>${F(late)} DA</b>${top?'<br>Principaux : '+top:''}</div>`);
+      // trier les cartes : plus gros débiteurs en premier
+      const cards=[...box.querySelectorAll('.client-card')];const val=el=>{const id=el.querySelector('[data-client-id]')?.dataset.clientId;const x=all.find(y=>y.c.id===id);return x?x.k.solde:0;};
+      cards.sort((a,b)=>val(b)-val(a)).forEach(el=>box.appendChild(el));
+    }catch(e){}
+  };
   window.egReleve=function(cid){
     const cl=db.clients.find(c=>c.id===cid);if(!cl)return;
-    const {L,si,deb,cre,solde}=calc(cl);
-    const rows=L.map(l=>`<tr><td>${fr(l.date)}</td><td>${E(l.des)}</td><td>${E(l.ch)}</td><td class="n">${l.deb?F(l.deb):''}</td><td class="n">${l.cre?F(l.cre):''}</td><td>${E(l.obs)}${l.reg?` <button class="btn btn-sm btn-danger" onclick="egDelReg('${cid}','${l.reg}')">✕</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;color:#888">Aucune opération</td></tr>';
+    const C=calc(cl),{L,si,deb,cre,solde}=C;
+    const tips=[];
+    if(C.oldest)tips.push('⏰ Dette la plus ancienne : '+E(C.oldest.des.split(' — ')[0])+' — '+C.oldest.age+' jours ('+F(C.oldest.rest)+' DA)');
+    tips.push(C.lastReg?'💳 Dernier règlement : '+fr(C.lastReg)+' (il y a '+ageOf(C.lastReg)+' j)':'💳 Aucun règlement enregistré');
+    if(C.buckets.c+C.buckets.d>0)tips.push('⚠️ Plus de 60 jours : '+F(C.buckets.c+C.buckets.d)+' DA — à relancer');
+    const npf=C.open.filter(l=>/^PROFORMA/.test(l.des)).length;if(npf)tips.push('📝 '+npf+' proforma(s) non réglée(s) incluse(s) dans le solde');
+    if(solde<0)tips.push('✅ Le client a une avance de '+F(-solde)+' DA');
+    const rows=L.map(l=>`<tr><td>${fr(l.date)}</td><td>${E(l.des)}</td><td>${E(l.ch)}</td><td class="n">${l.deb?F(l.deb):''}</td><td class="n">${l.cre?F(l.cre):''}</td><td>${etatTxt(l)} ${E(l.obs)}${l.reg?` <button class="btn btn-sm btn-danger" onclick="egDelReg('${cid}','${l.reg}')">✕</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;color:#888">Aucune opération</td></tr>';
     let m=document.getElementById('egReleveModal');
     if(!m){m=document.createElement('div');m.id='egReleveModal';m.className='client-modal no-print open';m.onclick=e=>{if(e.target===m)m.remove();};document.body.appendChild(m);}
     m.innerHTML=`<div class="client-modal-card" style="max-width:900px"><h3>🧾 Relevé — ${E(cl.name)}</h3>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0"><div class="client-file-stat">Solde initial<strong>${F(si)}</strong></div><div class="client-file-stat">Débit<strong>${F(deb)}</strong></div><div class="client-file-stat">Crédit<strong>${F(cre)}</strong></div><div class="client-file-stat">Solde (non réglé)<strong style="color:${solde>0?'#c0392b':'#1e6b3a'}">${F(solde)} DA</strong></div></div>
+      <div style="background:#f4f7fb;border:1px solid #d5dfea;border-radius:8px;padding:8px 10px;margin:6px 0 10px;font-size:.85rem;line-height:1.7">${tips.join('<br>')}<br>📊 Ancienneté : 0-30 j <b>${F(C.buckets.a)}</b> · 31-60 j <b>${F(C.buckets.b)}</b> · 61-90 j <b>${F(C.buckets.c)}</b> · +90 j <b>${F(C.buckets.d)}</b></div>
       <div style="overflow:auto"><table class="client-file-table"><thead><tr><th>Date</th><th>Désignation</th><th>Chantier</th><th>Débit</th><th>Crédit</th><th>Observations</th></tr></thead><tbody>${rows}</tbody></table></div>
       <h4 style="margin:14px 0 6px">＋ Règlement (crédit)</h4>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px">
@@ -2045,11 +2082,11 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
   };
   window.egPrintReleve=function(cid){
     const cl=db.clients.find(c=>c.id===cid);if(!cl)return;const co=db.company||{};
-    const {L,si,deb,cre,solde}=calc(cl);
+    const C=calc(cl),{L,si,deb,cre,solde}=C;
     let run=si;
-    const rows=L.map((l,k)=>{run+=l.deb-l.cre;return `<tr><td class="c">${k+1}</td><td class="c">${fr(l.date)}</td><td>${E(l.des)}</td><td>${E(l.ch)}</td><td class="n">${l.deb?F(l.deb):''}</td><td class="n">${l.cre?F(l.cre):''}</td><td class="n b">${F(run)}</td><td>${E(l.obs)}</td></tr>`;}).join('');
+    const rows=L.map((l,k)=>{run+=l.deb-l.cre;return `<tr><td class="c">${k+1}</td><td class="c">${fr(l.date)}</td><td>${E(l.des)}</td><td>${E(l.ch)}</td><td class="n">${l.deb?F(l.deb):''}</td><td class="n">${l.cre?F(l.cre):''}</td><td class="n b">${F(run)}</td><td>${etatTxt(l)}${l.obs&&l.obs!=='Proforma'?' '+E(l.obs):''}</td></tr>`;}).join('');
     // récap par chantier
-    const byCh={};L.forEach(l=>{const k=l.ch||'—';byCh[k]=byCh[k]||{d:0,c:0};byCh[k].d+=l.deb;byCh[k].c+=l.cre;});
+    const byCh={};L.forEach(l=>{if(!l.deb)return;const k=l.ch||'—';byCh[k]=byCh[k]||{d:0,c:0};byCh[k].d+=l.deb;byCh[k].c+=l.paid||0;});
     const rec=Object.keys(byCh).map(k=>`<tr><td>${E(k)}</td><td class="n">${F(byCh[k].d)}</td><td class="n">${F(byCh[k].c)}</td><td class="n b">${F(byCh[k].d-byCh[k].c)}</td></tr>`).join('');
     const legal=[co.rc&&'RC : '+co.rc,co.nif&&'NIF : '+co.nif,co.nis&&'NIS : '+co.nis].filter(Boolean).join(' — ');
     let words='';try{const ab=Math.round(Math.abs(solde)*100);words=numToWords(Math.floor(ab/100))+' DINARS ALGÉRIENS'+(ab%100?' ET '+(ab%100)+' CENTIMES':'');}catch(e){}
@@ -2068,10 +2105,11 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
       <div class="hd"><div class="co"><b>${E(co.name||'')}</b><div>${E(co.addr||'')}</div><div>${E(legal)}</div></div><div class="tt"><b>FICHE CLIENT</b><span>Relevé de compte arrêté au ${today}</span></div></div>
       <div class="box"><b>Client :</b><b>${E(cl.name)}</b><b>Solde initial :</b><span>${F(si)} DA${cl.soldeInitialDate?' au '+fr(cl.soldeInitialDate):''}</span>
         <b>Opérations :</b><span>${L.length}</span><b>Période :</b><span>${L.length?fr(L[0].date)+' → '+fr(L[L.length-1].date):'—'}</span></div>
-      <table><thead><tr><th>N°</th><th>Date</th><th>Désignation</th><th>Chantier</th><th>Débit</th><th>Crédit</th><th>Solde</th><th>Observations</th></tr></thead><tbody>
+      <table><thead><tr><th>N°</th><th>Date</th><th>Désignation</th><th>Chantier</th><th>Débit</th><th>Crédit</th><th>Solde</th><th>État / Observations</th></tr></thead><tbody>
       <tr><td></td><td></td><td class="b">Solde initial</td><td></td><td></td><td></td><td class="n b">${F(si)}</td><td></td></tr>${rows}
       <tr class="tot"><td colspan="4" class="c" style="letter-spacing:4px">TOTAUX</td><td class="n">${F(deb)}</td><td class="n">${F(cre)}</td><td class="n">${F(solde)}</td><td></td></tr></tbody></table>
-      ${Object.keys(byCh).length>1?`<h4>Récapitulatif par chantier</h4><table><thead><tr><th>Chantier</th><th>Débit</th><th>Crédit</th><th>Reste</th></tr></thead><tbody>${rec}</tbody></table>`:''}
+      ${Object.keys(byCh).length>1?`<h4>Récapitulatif par chantier (règlements imputés aux dettes les plus anciennes)</h4><table><thead><tr><th>Chantier</th><th>Débit</th><th>Réglé</th><th>Reste</th></tr></thead><tbody>${rec}</tbody></table>`:''}
+      ${C.open.length?`<h4>Ancienneté des sommes dues</h4><table><thead><tr><th>0 – 30 jours</th><th>31 – 60 jours</th><th>61 – 90 jours</th><th>Plus de 90 jours</th></tr></thead><tbody><tr><td class="n">${F(C.buckets.a)}</td><td class="n">${F(C.buckets.b)}</td><td class="n">${F(C.buckets.c)}</td><td class="n b">${F(C.buckets.d)}</td></tr></tbody></table>`:''}
       <div class="sol"><b>${solde>0?'RESTE À PAYER PAR LE CLIENT':(solde<0?'AVANCE DU CLIENT (CRÉDITEUR)':'COMPTE SOLDÉ')}</b><b>${F(Math.abs(solde))} DA</b></div>
       ${words?`<div class="w">Arrêté le présent relevé à la somme de : ${E(words)}</div>`:''}
       <div class="sig"><span>Le client</span><span>Signature et cachet</span></div>
