@@ -10231,16 +10231,39 @@ if (document.readyState === 'loading') {
       const cumulative = stageStats(rec,{startDate:firstRecordDate(rec),endDate:current.endDate});
       return `<div style="padding:8px 12px;background:rgba(79,142,247,.07);border-top:1px solid var(--bdr);font-size:10px;color:var(--tx2);line-height:1.8">⏳ <b style="color:var(--blue)">الفترة الجارية غير المعتمدة:</b> ${dateText(current.startDate)} إلى ${dateText(current.endDate)} · <span class="num" style="color:var(--tx)">${stageQtyText(rec,st.qty)}</span> · <span class="num" style="color:var(--green)">${fDA(st.amount)}</span><br><b style="color:var(--gold2)">التراكمي من بداية السجل حتى اليوم:</b> <span class="num" style="color:var(--gold2)">${stageQtyText(rec,cumulative.qty)}</span> · <span class="num" style="color:var(--gold2)">${fDA(cumulative.amount)}</span></div>`;
     })() : '<div style="padding:8px 12px;font-size:10px;color:var(--tx3);border-top:1px solid var(--bdr)">لا توجد إدخالات خارج مرحلة أعمال معتمدة حالياً.</div>';
+    // TVA per record (optional): show each phase HT / TVA / TTC + overall TTC
+    const tvaR = parseFloat(rec.tvaRate)||0;
+    const tvaHtml = tvaR>0 ? (()=>{
+      const lines = stages.map(st=>({name:st.name,from:st.startDate,to:st.endDate,ht:stageStats(rec,st).amount}));
+      if (current) lines.push({name:'المرحلة '+(['الأولى','الثانية','الثالثة','الرابعة','الخامسة','السادسة'][stages.length]||(stages.length+1))+' (جارية)',from:current.startDate,to:current.endDate,ht:stageStats(rec,current).amount});
+      else lines.push({name:'المرحلة '+(['الأولى','الثانية','الثالثة','الرابعة','الخامسة','السادسة'][stages.length]||(stages.length+1))+' (جارية)',from:'',to:'',ht:0});
+      let tHT=0; const td='padding:5px 7px;border:1px solid var(--bdr)';
+      const trs = lines.map(l=>{ const t=l.ht*tvaR/100; tHT+=l.ht; return `<tr><td style="${td};font-weight:800">${escH(l.name)}<div style="font-size:9px;color:var(--tx3);font-weight:400">${l.from?dateText(l.from)+' ← إلى ← '+dateText(l.to):'لا توجد إدخالات بعد'}</div></td><td class="num" style="${td}">${fDA(l.ht)}</td><td class="num" style="${td}">${fDA(t)}</td><td class="num" style="${td};font-weight:900;color:var(--green)">${fDA(l.ht+t)}</td></tr>`; }).join('');
+      const tT=tHT*tvaR/100;
+      return `<div style="padding:9px 12px;border-top:1px solid var(--bdr)"><div style="font-size:11px;font-weight:900;color:var(--gold2);margin-bottom:6px">🧾 ملخص المراحل بالرسم (TVA ${tvaR}%)</div><table style="width:100%;border-collapse:collapse;font-size:10.5px"><thead><tr><th style="${td}">المرحلة</th><th style="${td}">HT</th><th style="${td}">TVA</th><th style="${td}">TTC</th></tr></thead><tbody>${trs}<tr style="background:rgba(212,168,67,.12)"><td style="${td};font-weight:900">مجموع المراحل</td><td class="num" style="${td};font-weight:900">${fDA(tHT)}</td><td class="num" style="${td};font-weight:900">${fDA(tT)}</td><td class="num" style="${td};font-weight:900;color:var(--green);font-size:12px">${fDA(tHT+tT)}</td></tr></tbody></table></div>`;
+    })() : '';
     return `<div class="cp egtph-stage-panel" data-stage-panel="${escH(rec.id)}" style="margin:0 13px 12px;overflow:hidden">
       <div style="padding:9px 12px;background:linear-gradient(90deg,rgba(212,168,67,.14),rgba(79,142,247,.06));border-bottom:1px solid var(--bdr);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
         <div><div class="sh-t">📑 مراحل الأعمال</div><div style="font-size:9px;color:var(--tx3);margin-top:2px">فواصل لحساب الأعمال فقط: لا توقف الإدخال ولا تعيد ترقيم الرحلات ولا ترتبط بالدفعات.</div></div>
-        <button class="btn btn-gold btn-sm" onclick="addRecordStage('${rec.id}','${cid}')">＋ اعتماد مرحلة</button>
+        <div style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sec btn-sm" onclick="toggleRecordTVA('${rec.id}','${cid}')">${(parseFloat(rec.tvaRate)||0)>0?'✅ TVA '+(parseFloat(rec.tvaRate))+'% مفعّل':'＋ تفعيل TVA 19%'}</button><button class="btn btn-gold btn-sm" onclick="addRecordStage('${rec.id}','${cid}')">＋ اعتماد مرحلة</button></div>
       </div>
       <div style="padding:7px 12px;background:rgba(79,142,247,.055);border-bottom:1px solid var(--bdr);font-size:10px;color:var(--tx2)">ⓘ لا علاقة لهذه المراحل بالمحصّل أو المتبقي: حتى عند الحساب مع العميل دون تسديد، تبقى الدفعات والتسبيقات في قسم التحصيلات فقط.</div>
       ${rows || '<div style="padding:13px;color:var(--tx3);font-size:11px">لم تُعتمد أي مرحلة أعمال بعد. عند أول حساب للأعمال اختر «اعتماد مرحلة»، سمّها مثلاً «المرحلة الأولى» وحدد تاريخ النهاية. لا يلزم أن يكون العميل قد دفع.</div>'}
       ${currentHtml}
+      ${tvaHtml}
     </div>`;
   }
+
+  window.toggleRecordTVA = async function(recId,cid){
+    const rec=records.find(r=>r.id===recId); if(!rec) return;
+    const on=(parseFloat(rec.tvaRate)||0)>0;
+    rec.tvaRate = on?0:19; rec._saved=new Date().toISOString();
+    const ok=await dbP('records',rec);
+    if(!ok){T('فشل الحفظ','error');return;}
+    try{await logA((on?'إلغاء':'تفعيل')+' TVA 19% للسجل',rec.name||'');}catch(_){}
+    scheduleAutoSaveFile(); renderCD(cid);
+    T(on?'تم إلغاء TVA لهذا السجل':'✅ تم تفعيل TVA 19% لهذا السجل','success');
+  };
 
   async function persistStage(rec, cid, stage, existingId) {
     const error = stageValidation(rec,stage,existingId);
