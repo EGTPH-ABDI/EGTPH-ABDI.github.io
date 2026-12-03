@@ -323,6 +323,7 @@ body{background:white;margin:0;padding:0;-webkit-print-color-adjust:exact;print-
 <summary class="btn btn-outline" style="list-style:none;cursor:pointer">⋯ Plus</summary>
 <div style="position:absolute;bottom:110%;right:0;z-index:60;background:#fff;border:1px solid #ccc;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:6px;display:flex;flex-direction:column;gap:4px;min-width:210px" onclick="if(event.target.tagName==='BUTTON')this.parentElement.removeAttribute('open')">
 <button class="btn btn-outline" onclick="saveAsNew()">🆕 Enregistrer sous</button>
+<button class="btn btn-outline" onclick="egLinkGestion()">🔗 ربط الكميات ببرنامج التسيير</button>
 <button class="btn btn-outline" onclick="duplicateDoc()">📋 Dupliquer</button>
 <button class="btn btn-outline" onclick="cancelEdit()">↩️ Annuler les modifications</button>
 <button class="btn btn-outline" onclick="goBackHistory()">⬅️ Retour</button>
@@ -1862,6 +1863,104 @@ document.addEventListener('visibilitychange',function(){
   }
 });
 window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudStream();}catch(e){} if(!_cloudBusy&&_cloudAuthReady&&!_cloudAuthBlocked)cloudSync(false);} });
+</script>
+
+<script id="egtph-gestion-link">
+/* ربط بند فاتورة بسجل في برنامج التسيير: الكمية تُحدَّث تلقائياً من الرحلات المسجلة في المرحلة المختارة */
+(function(){
+  const G_PATH='/egtph_gp_v13_EGTPH-Chlef-2026-x7Kq94RvTzM3pWd8.json';
+  let gCache=null,gAt=0;
+  async function loadG(force){
+    if(!force&&gCache&&Date.now()-gAt<60000)return gCache;
+    const t=_authToken();if(!t)return null;
+    const r=await fetch(_CLOUD_URL+G_PATH+'?auth='+encodeURIComponent(t));if(!r.ok)return null;
+    const d=await r.json();if(!d||!d.gz)return null;
+    const bin=Uint8Array.from(atob(d.gz),c=>c.charCodeAt(0));
+    const txt=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    gCache=JSON.parse(txt);gAt=Date.now();return gCache;
+  }
+  const arr=v=>Array.isArray(v)?v:(v&&typeof v==='object'?Object.values(v):[]);
+  function addDay(d,n){const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);}
+  function rangeOf(g,link){
+    const rec=arr(g.records).find(r=>r&&r.id===link.rec);if(!rec)return null;
+    const st=arr(rec.settlementStages).filter(Boolean).sort((a,b)=>String(a.endDate).localeCompare(String(b.endDate)));
+    if(link.stage&&link.stage!=='current'){const s=st.find(x=>x.id===link.stage);return s?{rec,from:s.startDate,to:s.endDate,name:s.name}:null;}
+    return {rec,from:st.length?addDay(st[st.length-1].endDate,1):'',to:'',name:'المرحلة الجارية'};
+  }
+  function qtyOf(g,rg){
+    let q=0,first='',last='';
+    arr(g.entries).forEach(e=>{
+      if(!e||e.recordId!==rg.rec.id||e._deleted||e.deleted)return;
+      if(rg.from&&e.date<rg.from)return; if(rg.to&&e.date>rg.to)return;
+      let n=0;Object.values(e.cols||{}).forEach(v=>{n+=parseFloat(v)||0;});
+      if(!n&&e.qty)n=parseFloat(e.qty)||0;
+      if(n){q+=n;if(!first||e.date<first)first=e.date;if(!last||e.date>last)last=e.date;}
+    });
+    return {q,first,last};
+  }
+  window.egRefreshGestionLinks=async function(manual){
+    try{
+      const docs=(db.documents||[]).filter(d=>d&&d.gLink&&d.gLink.rec);
+      if(!docs.length){if(manual)toast('لا توجد وثائق مربوطة');return;}
+      const g=await loadG(!!manual);if(!g){if(manual)toast('⚠️ تعذرت قراءة برنامج التسيير','error');return;}
+      let n=0;
+      docs.forEach(d=>{
+        const rg=rangeOf(g,d.gLink);if(!rg)return;
+        const r=qtyOf(g,rg);const i=d.gLink.item||0;d.items=arr(d.items);if(!d.items[i])return;
+        if(String(parseFloat(d.items[i].qty)||0)!==String(r.q)){
+          d.items[i].qty=String(r.q);
+          try{d.totals=calcTotals({items:d.items,deductions:d.deductions,tvaRate:d.tvaRate,garantieRate:d.garantieRate});}catch(e){}
+          d.gLink.lastQty=r.q;d.gLink.lastDate=r.last;d.updatedAt=new Date().toISOString();d._mod=nextMod();n++;
+        }
+      });
+      if(n){saveDB();try{if(db.currentDocId&&docs.some(d=>d.id===db.currentDocId))loadDocById(db.currentDocId);}catch(e){}
+        toast('🔗 تم تحديث الكميات من برنامج التسيير ('+n+')','success');}
+      else if(manual)toast('✅ الكميات مطابقة لبرنامج التسيير');
+    }catch(e){if(manual)toast('⚠️ '+e.message,'error');}
+  };
+  window.egLinkGestion=async function(){
+    const doc=(db.documents||[]).find(d=>d.id===db.currentDocId);
+    if(!doc){toast('احفظ الوثيقة أو افتحها أولاً','error');return;}
+    const g=await loadG(true);if(!g){toast('⚠️ تعذرت قراءة برنامج التسيير','error');return;}
+    const cl={};arr(g.clients).forEach(c=>{if(c)cl[c.id]=c.name;});
+    const recs=arr(g.records).filter(r=>r&&!r.deleted);
+    const cur=doc.gLink||{};
+    const ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:14px';
+    const items=arr(doc.items).map((it,i)=>'<option value="'+i+'"'+((cur.item||0)==i?' selected':'')+'>'+(i+1)+' — '+String(it.desig||'').slice(0,60).replace(/</g,'&lt;')+'</option>').join('');
+    const ro=recs.map(r=>'<option value="'+r.id+'"'+(cur.rec===r.id?' selected':'')+'>'+String(cl[r.clientId]||'').replace(/</g,'&lt;')+' — '+String(r.name||'').replace(/</g,'&lt;')+'</option>').join('');
+    ov.innerHTML='<div dir="rtl" style="background:#fff;border-radius:10px;padding:16px;max-width:420px;width:100%;font-size:14px"><h3 style="margin:0 0 10px">🔗 ربط الكمية ببرنامج التسيير</h3>'
+      +'<label>البند</label><select id="egl-item" style="width:100%;margin:4px 0 10px">'+items+'</select>'
+      +'<label>السجل في التسيير</label><select id="egl-rec" style="width:100%;margin:4px 0 10px"><option value="">— بدون ربط —</option>'+ro+'</select>'
+      +'<label>المرحلة</label><select id="egl-st" style="width:100%;margin:4px 0 10px"></select>'
+      +'<div id="egl-q" style="padding:8px;background:#f3f6fa;border-radius:6px;margin-bottom:10px"></div>'
+      +'<div style="display:flex;gap:8px"><button class="btn btn-primary" id="egl-ok">حفظ الربط</button><button class="btn btn-outline" id="egl-x">إلغاء</button></div></div>';
+    document.body.appendChild(ov);
+    const $=id=>ov.querySelector('#'+id);
+    function fillSt(){
+      const rec=recs.find(r=>r.id===$('egl-rec').value);
+      const st=rec?arr(rec.settlementStages).filter(Boolean).sort((a,b)=>String(a.endDate).localeCompare(String(b.endDate))):[];
+      $('egl-st').innerHTML=st.map(s=>'<option value="'+s.id+'"'+(cur.stage===s.id?' selected':'')+'>'+String(s.name).replace(/</g,'&lt;')+' ('+s.startDate+' → '+s.endDate+')</option>').join('')+'<option value="current"'+(cur.stage==='current'?' selected':'')+'>المرحلة الجارية (بعد آخر مرحلة معتمدة)</option>';
+      showQ();
+    }
+    function showQ(){
+      const id=$('egl-rec').value;if(!id){$('egl-q').textContent='';return;}
+      const rg=rangeOf(g,{rec:id,stage:$('egl-st').value});if(!rg){$('egl-q').textContent='';return;}
+      const r=qtyOf(g,rg);$('egl-q').textContent='الكمية الحالية: '+r.q+(r.first?' (من '+r.first+' إلى '+r.last+')':'');
+    }
+    $('egl-rec').onchange=fillSt;$('egl-st').onchange=showQ;fillSt();
+    $('egl-x').onclick=()=>ov.remove();
+    $('egl-ok').onclick=()=>{
+      const id=$('egl-rec').value;
+      if(!id){delete doc.gLink;}else doc.gLink={rec:id,stage:$('egl-st').value,item:parseInt($('egl-item').value,10)||0};
+      doc._mod=nextMod();doc.updatedAt=new Date().toISOString();saveDB();ov.remove();
+      toast(id?'✅ تم الربط — الكمية تتبع برنامج التسيير':'تم إلغاء الربط','success');
+      if(id)egRefreshGestionLinks(true);
+    };
+  };
+  function auto(){if(_authToken())egRefreshGestionLinks(false);}
+  setTimeout(auto,6000);setInterval(auto,300000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(auto,1500);});
+})();
 </script>
 </body>
 </html>
