@@ -1954,7 +1954,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
 (function(){
   const G_PATH='/egtph_gp_v13_EGTPH-Chlef-2026-x7Kq94RvTzM3pWd8.json';
   let gCache=null,gAt=0;
-  const AUTO=[{rec:'rec_mpjqnqpgxina',baseDoc:'doc_1795559188178_zz2f142ge',item:0}];
+  const AUTO=[]; // plus de phases automatiques : le registre lié reste un seul compte cumulatif
   async function loadG(force){
     if(!force&&gCache&&Date.now()-gAt<60000)return gCache;
     const t=_authToken();if(!t)return null;
@@ -2136,7 +2136,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
       const net0=docTotal(d,'net'),tvaA=docTotal(d,'tva');const tax=tvaA>0.005?taxMode(cl.id,d.id):'HT';const net=tax==='HT'?net0-tvaA:net0;const it=A(d.items)[0]||{};
       const lab=(t==='PROFORMA'?'PROFORMA':t.charAt(0)+t.slice(1).toLowerCase())+' N° '+(d.num||'')+(it.desig?' — '+String(it.desig).slice(0,45):'')+(A(d.items).length>1?' …':'');
       let ph='';
-      if(d.gLink&&window.__egG&&window.__egRange){try{const rg=__egRange(__egG,d.gLink);if(rg){const st=A(rg.rec.settlementStages).filter(Boolean).sort((a,b)=>String(a.endDate).localeCompare(String(b.endDate)));const ix=d.gLink.stage==='current'?st.length+1:st.findIndex(x=>x.id===d.gLink.stage)+1;ph='Phase '+ix+(d.gLink.stage==='current'?' (en cours)':'')+' — du '+fr(rg.from)+(rg.to?' au '+fr(rg.to):'');}}catch(e){}}
+      if(d.gLink&&d.gLink.stage!=='all'&&window.__egG&&window.__egRange){try{const rg=__egRange(__egG,d.gLink);if(rg){const st=A(rg.rec.settlementStages).filter(Boolean).sort((a,b)=>String(a.endDate).localeCompare(String(b.endDate)));const ix=d.gLink.stage==='current'?st.length+1:st.findIndex(x=>x.id===d.gLink.stage)+1;ph='Phase '+ix+(d.gLink.stage==='current'?' (en cours)':'')+' — du '+fr(rg.from)+(rg.to?' au '+fr(rg.to):'');}}catch(e){}}
       const tx={tax,hasTva:tvaA>0.005};
       if(t==='AVOIR')L.push(Object.assign({date:d.date,des:lab,ch:d.refInt||'',deb:0,cre:net,obs:'Avoir',doc:d.id,ph},tx));
       else L.push(Object.assign({date:d.date,des:lab,ch:d.refInt||'',deb:net,cre:0,obs:t==='PROFORMA'?'Proforma':'',doc:d.id,ph},tx));
