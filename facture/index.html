@@ -290,7 +290,7 @@ body .egr{--bg:#f6f7f3;--s1:#fff;--s2:#f1f4f1;--ln:#e4e8e3;--ln2:#d5dcd6;--tx:#1
 <div id="legacyRecoveryActions" class="cloud-recovery-actions" style="display:none"></div>
 <div class="form-grid">
 <div class="form-group"><label>Type Document</label>
-<select id="docType" onchange="onTypeChange();syncPrint()"><option>DEVIS</option><option>DEVIS ESTIMATIF</option><option>PROFORMA</option><option>FACTURE</option><option>AVOIR</option><option selected>SITUATION ACTUELLE</option><option>DÉCOMPTE FINAL</option></select></div>
+<select id="docType" onchange="onTypeChange();syncPrint()"><option>DEVIS</option><option>DEVIS ESTIMATIF</option><option value="PROFORMA">ATTACHEMENT</option><option>FACTURE</option><option>AVOIR</option><option selected>SITUATION ACTUELLE</option><option>DÉCOMPTE FINAL</option></select></div>
 <div class="form-group"><label>N° Document</label><input type="text" id="docNum" placeholder="Ex: 101/2026" oninput="syncPrint()"></div>
 <div class="form-group"><label>Date</label><input type="date" id="docDate" oninput="syncPrint()"></div>
 <div class="form-group"><label>Client / Projet</label>
@@ -327,7 +327,7 @@ body .egr{--bg:#f6f7f3;--s1:#fff;--s2:#f1f4f1;--ln:#e4e8e3;--ln2:#d5dcd6;--tx:#1
 <button class="btn btn-outline btn-sm" onclick="openArticlePicker()">📚 Insérer article existant</button>
 <label style="margin-left:8px;font-size:.85rem;white-space:nowrap"><input type="checkbox" id="optCachet" checked onchange="syncPrint()"> Cachet automatique</label>
 <label style="margin-left:8px;font-size:.85rem;white-space:nowrap"><input type="checkbox" id="optCompact" onchange="syncPrint()"> Compacter (facture sur 1 page)</label>
-<label style="margin-left:8px;font-size:.85rem;white-space:nowrap"><input type="checkbox" id="optHideFisc" onchange="try{localStorage.setItem('egtp_hide_fisc',this.checked?'1':'')}catch(e){};syncPrint()"> Masquer infos fiscales (nom seul)</label>
+<label style="margin-left:8px;font-size:.85rem;white-space:nowrap"><input type="checkbox" id="optHideFisc" onchange="try{localStorage.setItem('egtph_legal',this.checked?'':'1')}catch(e){};syncPrint()"> Masquer infos fiscales (nom seul)</label>
 
 <h3 style="margin:20px 0 8px;color:var(--primary)">💰 Acomptes / Déductions</h3>
 <div class="table-wrap" aria-label="Table des acomptes"><table><thead><tr><th style="width:100px">Date</th><th>Désignation / Mode</th><th style="width:100px">Montant (DA)</th><th style="width:35px"></th></tr></thead><tbody id="deductionsBody"></tbody></table></div>
@@ -362,7 +362,7 @@ body .egr{--bg:#f6f7f3;--s1:#fff;--s2:#f1f4f1;--ln:#e4e8e3;--ln2:#d5dcd6;--tx:#1
 <div class="filter-bar">
 <input type="text" id="histSearch" placeholder="🔍 Rechercher (N°, Client)..." style="flex:1;min-width:140px;padding:8px;border:1px solid #ccc;border-radius:5px;" oninput="renderHistory()">
 <select id="histTypeFilter" style="padding:8px;border:1px solid #ccc;border-radius:5px;" onchange="renderHistory()">
-<option value="">Tous les types</option><option>DEVIS</option><option>DEVIS ESTIMATIF</option><option>PROFORMA</option><option>FACTURE</option><option>AVOIR</option><option>SITUATION ACTUELLE</option><option>DÉCOMPTE FINAL</option>
+<option value="">Tous les types</option><option>DEVIS</option><option>DEVIS ESTIMATIF</option><option value="PROFORMA">ATTACHEMENT</option><option>FACTURE</option><option>AVOIR</option><option>SITUATION ACTUELLE</option><option>DÉCOMPTE FINAL</option>
 </select>
 <input type="date" id="histDateFrom" style="padding:8px;border:1px solid #ccc;border-radius:5px;" onchange="renderHistory()" title="Du">
 <input type="date" id="histDateTo" style="padding:8px;border:1px solid #ccc;border-radius:5px;" onchange="renderHistory()" title="Au">
@@ -893,10 +893,11 @@ function egtphFrWords(n){
 }
 function numToWords(n){return egtphFrWords(n).toUpperCase();}
 
+window.egTL=t=>t==='PROFORMA'?'ATTACHEMENT':t;window.egNL=n=>String(n||'').replace(/^PF(?=[\s\-_\d])/,'AT');
 function syncPrint(){
   const gv=id=>document.getElementById(id).value;
-  document.getElementById('pType').textContent=gv('docType');
-  document.getElementById('pNum').textContent=gv('docNum');
+  document.getElementById('pType').textContent=egTL(gv('docType'));
+  document.getElementById('pNum').textContent=gv('docType')==='PROFORMA'?egNL(gv('docNum')):gv('docNum');
   document.getElementById('pDate').textContent=gv('docDate');
   document.getElementById('pClient').textContent=gv('clientName');
   document.getElementById('pRef').textContent=gv('refInt');
@@ -953,7 +954,7 @@ function syncPrint(){
     document.getElementById('pTotalGar').style.display='none';
   }
   document.getElementById('pAmtWords').textContent=amountWords(net);
-  const hf=document.getElementById('optHideFisc');
+  const hf=document.getElementById('optHideFisc');if(hf&&!hf.dataset.i){hf.dataset.i=1;hf.checked=!(function(){try{return localStorage.getItem('egtph_legal')==='1'}catch(e){return false}})();}
   if(hf&&hf.dataset.init!=='1'){hf.dataset.init='1';try{hf.checked=localStorage.getItem('egtp_hide_fisc')==='1';}catch(e){}}
   ['pCoIds','pCoSub','pCoAddr'].forEach(id=>{const e=document.getElementById(id);if(!e)return;if((hf&&hf.checked)||gv('docType')==='PROFORMA'){if(e.dataset.fd===undefined)e.dataset.fd=e.style.display;e.style.display='none';}else if(e.dataset.fd!==undefined){e.style.display=e.dataset.fd;delete e.dataset.fd;}});
   const ocp=document.getElementById('optCompact');document.getElementById('print-area').classList.toggle('compact',!!(ocp&&ocp.checked));
@@ -1405,7 +1406,7 @@ function renderHistory(){
   list.forEach(d=>{
     const clr=TYPE_COLOR[d.type]||'#95a5a6';
     tb.innerHTML+=`<tr><td>${d.date}</td>
-      <td><span style="background:${clr};color:white;padding:2px 6px;border-radius:4px;font-size:0.75rem;">${d.type}</span></td>
+      <td><span style="background:${clr};color:white;padding:2px 6px;border-radius:4px;font-size:0.75rem;">${egTL(d.type)}</span></td>
       <td>${d.num}</td><td>${d.clientName||'-'}</td>
       <td>${fmt(d.totals?.ht||0)}</td><td><strong>${fmt(d.totals?.net||0)}</strong></td>
       <td><button class="btn btn-sm btn-outline" onclick="loadDocById('${d.id}')">📥 Modifier</button>
@@ -2002,13 +2003,13 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
         const rg=rangeOf(g,{rec:cfg.rec,stage:'current'});if(!rg||!rg.from)return;
         const r=qtyOf(g,rg);if(!r.q)return;
         const base=(db.documents||[]).find(d=>d&&d.id===cfg.baseDoc);if(!base)return;
-        let k=1;const used=new Set((db.documents||[]).map(d=>d&&d.num));while(used.has('PF '+String(k).padStart(2,'0')+'/2026'))k++;
+        let k=1;const used=new Set((db.documents||[]).map(d=>d&&d.num));while(used.has('PF '+String(k).padStart(2,'0')+'/2026')||used.has('AT '+String(k).padStart(2,'0')+'/2026'))k++;
         const nd=JSON.parse(JSON.stringify(base));
         const stN=arr(rg.rec.settlementStages).filter(Boolean).length+1;
         const ord=['','PREMIÈRE','DEUXIÈME','TROISIÈME','QUATRIÈME','CINQUIÈME','SIXIÈME'][stN]||(stN+'e');
         const fr=x=>x?x.split('-').reverse().join('/'):'';
         nd.id='doc_'+Date.now()+'_'+Math.random().toString(36).slice(2,11);
-        nd.num='PF '+String(k).padStart(2,'0')+'/2026';nd.date=new Date().toISOString().slice(0,10);
+        nd.num='AT '+String(k).padStart(2,'0')+'/2026';nd.date=new Date().toISOString().slice(0,10);
         nd.createdAt=new Date().toISOString();nd.updatedAt=nd.createdAt;delete nd.payRef;delete nd.payDate;
         nd.notes=String(base.notes||'').replace(/\(période[^)]*\)/,'').trim()+' — '+ord+' PHASE (période à partir du '+fr(rg.from)+')';
         nd.items=[Object.assign({},arr(base.items)[cfg.item||0],{qty:String(r.q)})];
@@ -2134,12 +2135,12 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
     clientDocs(cl.id).forEach(d=>{
       const t=String(d.type||'').toUpperCase();if(t.indexOf('DEVIS')>=0)return;
       const net0=docTotal(d,'net'),tvaA=docTotal(d,'tva');const tax=tvaA>0.005?taxMode(cl.id,d.id):'HT';const net=tax==='HT'?net0-tvaA:net0;const it=A(d.items)[0]||{};
-      const lab=(t==='PROFORMA'?'PROFORMA':t.charAt(0)+t.slice(1).toLowerCase())+' N° '+(d.num||'')+(it.desig?' — '+String(it.desig).slice(0,45):'')+(A(d.items).length>1?' …':'');
+      const lab=(t==='PROFORMA'?'Attachement':t.charAt(0)+t.slice(1).toLowerCase())+' N° '+(t==='PROFORMA'?egNL(d.num):(d.num||''))+(it.desig?' — '+String(it.desig).slice(0,45):'')+(A(d.items).length>1?' …':'');
       let ph='';
       if(d.gLink&&d.gLink.stage!=='all'&&window.__egG&&window.__egRange){try{const rg=__egRange(__egG,d.gLink);if(rg){const st=A(rg.rec.settlementStages).filter(Boolean).sort((a,b)=>String(a.endDate).localeCompare(String(b.endDate)));const ix=d.gLink.stage==='current'?st.length+1:st.findIndex(x=>x.id===d.gLink.stage)+1;ph='Phase '+ix+(d.gLink.stage==='current'?' (en cours)':'')+' — du '+fr(rg.from)+(rg.to?' au '+fr(rg.to):'');}}catch(e){}}
       const tx={tax,hasTva:tvaA>0.005};
       if(t==='AVOIR')L.push(Object.assign({date:d.date,des:lab,ch:d.refInt||'',deb:0,cre:net,obs:'Avoir',doc:d.id,ph},tx));
-      else L.push(Object.assign({date:d.date,des:lab,ch:d.refInt||'',deb:net,cre:0,obs:t==='PROFORMA'?'Proforma':'',doc:d.id,ph},tx));
+      else L.push(Object.assign({date:d.date,des:lab,ch:d.refInt||'',deb:net,cre:0,obs:'',doc:d.id,ph},tx));
     });
     // paiements enregistrés dans le programme de gestion pour les chantiers liés
     try{if(window.__egG){const recs=new Set(clientDocs(cl.id).filter(d=>d.gLink&&d.gLink.rec).map(d=>d.gLink.rec));
@@ -2248,7 +2249,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
     if(C.oldest)tips.push(['','⏰ Plus ancienne dette : '+E(C.oldest.des.split(' — ')[0])+' · '+C.oldest.age+' j · '+F(C.oldest.rest)]);
     tips.push(['',C.lastReg?'💳 Dernier règlement : '+fr(C.lastReg)+' ('+ageOf(C.lastReg)+' j)':'💳 Aucun règlement enregistré']);
     if(C.buckets.c+C.buckets.d>0)tips.push(['wa','⚠️ +60 jours : '+F(C.buckets.c+C.buckets.d)+' DA à relancer']);
-    const npf=C.open.filter(l=>/^PROFORMA/.test(l.des)).length;if(npf)tips.push(['','📝 '+npf+' proforma(s) non réglée(s)']);
+    const npf=C.open.filter(l=>/^Attachement/.test(l.des)).length;if(npf)tips.push(['','📝 '+npf+' attachement(s) non réglé(s)']);
     if(solde<0)tips.push(['ok','✅ Avance du client : '+F(-solde)+' DA']);
     if(solde<=0.01&&solde>=-0.01&&L.length)tips.push(['ok','✅ Compte soldé']);
     const tb=C.buckets,tt=tb.a+tb.b+tb.c+tb.d||1,cols=['#3a3a38','#8a8a86','#d08a1e','#b3261e'];
@@ -2291,11 +2292,13 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
     const cl=db.clients.find(c=>c.id===cid);if(!cl)return;const co=db.company||{};
     const C=calc(cl),{L,si,deb,cre,solde}=C;
     let run=si;
-    const rows=L.map((l,k)=>{run+=l.deb-l.cre;return `<tr><td class="c">${k+1}</td><td class="c">${fr(l.date)}</td><td>${E(l.des)}${l.ph?`<br><i>${E(l.ph)}</i>`:''}</td><td>${E(l.ch)}</td><td class="n">${l.deb?F(l.deb):''}</td><td class="n">${l.cre?F(l.cre):''}</td><td class="n b">${F(run)}</td><td>${etatTxt(l)}${l.obs&&l.obs!=='Proforma'?' '+E(l.obs):''}</td></tr>`;}).join('');
+    const rows=L.map((l,k)=>{run+=l.deb-l.cre;return `<tr><td class="c">${k+1}</td><td class="c">${fr(l.date)}</td><td>${E(l.des)}${l.ph?`<br><i>${E(l.ph)}</i>`:''}</td><td>${E(l.ch)}</td><td class="n">${l.deb?F(l.deb):''}</td><td class="n">${l.cre?F(l.cre):''}</td><td class="n">${l.deb?F(l.paid||0):''}</td><td class="n b">${l.deb?F(l.deb-(l.paid||0)):''}</td><td>${etatTxt(l)}${l.obs&&l.obs!=='Proforma'?' '+E(l.obs):''}</td></tr>`;}).join('');
+    const paidT=L.reduce((s,l)=>s+(l.deb?(l.paid||0):0),0);
     // récap par chantier
     const byCh={};L.forEach(l=>{if(!l.deb)return;const k=l.ch||'—';byCh[k]=byCh[k]||{d:0,c:0};byCh[k].d+=l.deb;byCh[k].c+=l.paid||0;});
     const rec=Object.keys(byCh).map(k=>`<tr><td>${E(k)}</td><td class="n">${F(byCh[k].d)}</td><td class="n">${F(byCh[k].c)}</td><td class="n b">${F(byCh[k].d-byCh[k].c)}</td></tr>`).join('');
-    const legal=[co.rc&&'RC : '+co.rc,co.nif&&'NIF : '+co.nif,co.nis&&'NIS : '+co.nis].filter(Boolean).join(' — ');
+    let SHOWL=false;try{SHOWL=localStorage.getItem('egtph_legal')==='1'}catch(e){}
+    const legal=SHOWL?[co.rc&&'RC : '+co.rc,co.nif&&'NIF : '+co.nif,co.nis&&'NIS : '+co.nis].filter(Boolean).join(' — '):'';
     let words='';try{const ab=Math.round(Math.abs(solde)*100);words=numToWords(Math.floor(ab/100))+' DINARS ALGÉRIENS'+(ab%100?' ET '+(ab%100)+' CENTIMES':'');}catch(e){}
     const today=fr(new Date().toISOString().slice(0,10));
     let sh=document.getElementById('egfcSheet');if(sh)sh.remove();
@@ -2310,15 +2313,14 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
       #egfcDoc .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #000;padding-bottom:8px}#egfcDoc .co b{font-size:20px}#egfcDoc .co div{font-size:11.5px}#egfcDoc .tt{text-align:right}#egfcDoc .tt b{font-size:26px;letter-spacing:1px;display:block}#egfcDoc .tt span{font-size:12px}#egfcDoc .box{border:1.5px solid #000;padding:9px 12px;margin:14px 0;display:grid;grid-template-columns:120px 1fr 120px 1fr;gap:5px 8px;font-size:13.5px}#egfcDoc table{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:12px}#egfcDoc th,#egfcDoc td{border:1px solid #000;padding:5px 6px}#egfcDoc th{background:#ddd}#egfcDoc .n{text-align:right;white-space:nowrap}#egfcDoc .c{text-align:center}#egfcDoc .b{font-weight:700}#egfcDoc .tot td{font-weight:800;background:#eee}#egfcDoc .sol{border:2px solid #000;padding:9px 12px;font-size:14px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}#egfcDoc .w{font-style:italic;font-size:12.5px;margin-top:6px}#egfcDoc .sig{display:flex;justify-content:space-between;margin-top:34px;font-size:13px;font-weight:700}#egfcDoc h4{margin:10px 0 5px;font-size:13px}
       #egfcDoc th,#egfcDoc td{border:1px solid #000!important;color:#000}#egfcDoc th{background:#ddd!important;color:#000!important;text-align:center}#egfcDoc td{text-align:start}#egfcDoc td.n{text-align:right}#egfcDoc td.c{text-align:center}
       @media print{body>*:not(#egfcSheet){display:none!important}#egfcSheet{position:static;background:#fff;overflow:visible}#egfcBar{display:none}#egfcDoc{box-shadow:none;margin:0;padding:0;width:auto;zoom:1}}</style>
-      <div id="egfcBar"><button onclick="document.getElementById('egfcSheet').remove()">← Retour</button><span></span><button onclick="window.print()">🖨️ Imprimer</button><button class="p" id="egfcPdf">📄 PDF</button></div>
+      <div id="egfcBar"><button onclick="document.getElementById('egfcSheet').remove()">← Retour</button><span></span><button onclick="try{localStorage.setItem('egtph_legal',localStorage.getItem('egtph_legal')==='1'?'':'1')}catch(e){};egPrintReleve('${cid}')">${SHOWL?'🔓 RC/NIF affichés':'🔒 RC/NIF masqués'}</button><button onclick="window.print()">🖨️ Imprimer</button><button class="p" id="egfcPdf">📄 PDF</button></div>
       <div id="egfcDoc">BODY</div>`.replace('BODY',`
       <div class="hd"><div class="co"><b>${E(co.name||'')}</b><div>${E(co.addr||'')}</div><div>${E(legal)}</div></div><div class="tt"><b>FICHE CLIENT</b><span>Relevé de compte arrêté au ${today}</span></div></div>
       <div class="box"><b>Client :</b><b>${E(cl.name)}</b><b>Solde initial :</b><span>${F(si)} DA${cl.soldeInitialDate?' au '+fr(cl.soldeInitialDate):''}</span>
         <b>Opérations :</b><span>${L.length}</span><b>Période :</b><span>${L.length?fr(L[0].date)+' → '+fr(L[L.length-1].date):'—'}</span></div>
-      <table><thead><tr><th>N°</th><th>Date</th><th>Désignation</th><th>Chantier</th><th>Débit</th><th>Crédit</th><th>Solde</th><th>État / Observations</th></tr></thead><tbody>
-      <tr><td></td><td></td><td class="b">Solde initial</td><td></td><td></td><td></td><td class="n b">${F(si)}</td><td></td></tr>${rows}
-      <tr class="tot"><td colspan="4" class="c" style="letter-spacing:4px">TOTAUX</td><td class="n">${F(deb)}</td><td class="n">${F(cre)}</td><td class="n">${F(solde)}</td><td></td></tr></tbody></table>
-      ${Object.keys(byCh).length>1?`<h4>Récapitulatif par chantier (règlements imputés aux dettes les plus anciennes)</h4><table><thead><tr><th>Chantier</th><th>Débit</th><th>Réglé</th><th>Reste</th></tr></thead><tbody>${rec}</tbody></table>`:''}
+      <table><thead><tr><th>N°</th><th>Date</th><th>Désignation</th><th>Chantier</th><th>Débit</th><th>Crédit</th><th>Réglé</th><th>Reste</th><th>État / Observations</th></tr></thead><tbody>
+      ${si?`<tr><td></td><td></td><td class="b">Solde initial</td><td></td><td class="n">${si>0?F(si):''}</td><td class="n">${si<0?F(-si):''}</td><td></td><td></td><td></td></tr>`:''}${rows}
+      <tr class="tot"><td colspan="4" class="c" style="letter-spacing:4px">TOTAUX</td><td class="n">${F(deb)}</td><td class="n">${F(cre)}</td><td class="n">${F(paidT)}</td><td class="n">${F(solde)}</td><td></td></tr></tbody></table>
       ${C.open.length?`<h4>Ancienneté des sommes dues</h4><table><thead><tr><th>0 – 30 jours</th><th>31 – 60 jours</th><th>61 – 90 jours</th><th>Plus de 90 jours</th></tr></thead><tbody><tr><td class="n">${F(C.buckets.a)}</td><td class="n">${F(C.buckets.b)}</td><td class="n">${F(C.buckets.c)}</td><td class="n b">${F(C.buckets.d)}</td></tr></tbody></table>`:''}
       <div class="sol"><b>${solde>0?'RESTE À PAYER PAR LE CLIENT':(solde<0?'AVANCE DU CLIENT (CRÉDITEUR)':'COMPTE SOLDÉ')}</b><b>${F(Math.abs(solde))} DA</b></div>
       ${words?`<div class="w">Arrêté le présent relevé à la somme de : ${E(words)}</div>`:''}
@@ -2363,7 +2365,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
     box.innerHTML=`
       <div class="egx-hero"><span>Total non réglé par les clients</span><b>${F(due)} DA</b>
         <div class="row"><div><span>Facturé ce mois</span><b>${F(month)}</b></div><div><span>Encaissé ce mois</span><b>${F(enc)}</b></div></div></div>
-      <div class="egx-g"><div class="egx-k"><span>Dû depuis +60 jours</span><b style="color:${late>0?'#b45309':'#132320'}">${F(late)}</b></div><div class="egx-k"><span>Proformas</span><b>${pf}</b></div></div>
+      <div class="egx-g"><div class="egx-k"><span>Dû depuis +60 jours</span><b style="color:${late>0?'#b45309':'#132320'}">${F(late)}</b></div><div class="egx-k"><span>Attachements</span><b>${pf}</b></div></div>
       <div class="egx-acts">
         <div class="egx-act gold" onclick="newDoc();switchTab('sec-doc',document.querySelectorAll('.tab')[0])"><i>🧾</i>Nouveau</div>
         <div class="egx-act" onclick="switchTab('sec-clients',document.querySelectorAll('.tab')[1])"><i>👥</i>Clients</div>
@@ -2414,7 +2416,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
   const lab=t=>`<label style="font-size:13px;color:#5b6b67;font-weight:600">${t}</label>`;
   function nextNum(type){
     const y=new Date().getFullYear();const pf=/PROFORMA/i.test(type);const used=new Set(db.documents.map(d=>d&&d.num));
-    if(pf){let k=1;while(used.has('PF '+String(k).padStart(2,'0')+'/'+y))k++;return 'PF '+String(k).padStart(2,'0')+'/'+y;}
+    if(pf){let k=1;while(used.has('PF '+String(k).padStart(2,'0')+'/'+y)||used.has('AT '+String(k).padStart(2,'0')+'/'+y))k++;return 'AT '+String(k).padStart(2,'0')+'/'+y;}
     let mx=0;db.documents.forEach(d=>{const m=String(d&&d.num||'').match(/^(\d+)\/(\d{4})$/);if(m&&+m[2]===y)mx=Math.max(mx,+m[1]);});return (mx+1)+'/'+y;
   }
   // ---------- Gestion → Facture ----------
@@ -2426,7 +2428,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
       lab('Registre (client — registre)')+`<select id="gi-r">${recs.map(r=>`<option value="${r.id}">${H(cl[r.clientId]||'')} — ${H(r.name)}</option>`).join('')}</select>`+
       lab('Période')+`<select id="gi-s"></select><div id="gi-q" style="background:#f1f4f1;border-radius:10px;padding:10px;font-size:13px"></div>`+
       lab('Nom du client sur la facture')+`<input id="gi-c" list="gi-cl"><datalist id="gi-cl">${db.clients.map(c=>`<option value="${H(c.name)}">`).join('')}</datalist>`+
-      lab('Type')+`<select id="gi-t"><option>PROFORMA</option><option>FACTURE</option><option>SITUATION ACTUELLE</option></select>`+
+      lab('Type')+`<select id="gi-t"><option value="PROFORMA">ATTACHEMENT</option><option>FACTURE</option><option>SITUATION ACTUELLE</option></select>`+
       `<label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="gi-l" checked style="width:auto"> Garder la quantité liée à la Gestion (mise à jour automatique)</label>`,
       async(ov)=>{
         const $=id=>ov.querySelector('#'+id);const rec=recs.find(r=>r.id===$('gi-r').value);const link={rec:rec.id,stage:$('gi-s').value};
