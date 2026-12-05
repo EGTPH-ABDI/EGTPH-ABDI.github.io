@@ -563,7 +563,7 @@ body.auth-locked{overflow:hidden}
         <div class="ctit"><span class="t" data-t="st_contact">📞 Coordonnées & identifiants légaux</span></div>
         <div class="frm">
           <div class="fl"><label>RC</label><input id="stRC"></div>
-          <div class="fl"><label>NIF</label><input id="stNIF"></div>
+          <div class="fl"><label>NIF</label><input id="stNIF"></div><div class="fl"><label><input type="checkbox" id="stHideLegal" onchange="try{localStorage.setItem('egtph_hide_rh',this.checked?'1':'')}catch(e){}" style="width:auto;margin-inline-end:6px">إخفاء RC / NIF / NIS في الوثائق المطبوعة</label></div><script>try{document.getElementById('stHideLegal').checked=localStorage.getItem('egtph_hide_rh')==='1'}catch(e){}</script>
           <div class="fl"><label data-t="st_nis">NIS</label><input id="stNIS"></div>
           <div class="fl"><label data-t="st_nin">NIN</label><input id="stNIN"></div>
           <div class="fl"><label data-t="st_cnasnum">N° immatriculation CNAS</label><input id="stCnasNum"></div>
@@ -1659,10 +1659,10 @@ function docHeader(D){
      '</div>'+
      '<div class="lh-side">'+
        '📍 '+esc(addr)+'<br>📞 '+esc(s.tel||'')+
-       (((()=>{try{return localStorage.getItem('egtph_legal')==='1'}catch(e){return false}})())?'<br><b>RC :</b> '+esc(s.rc)+'<br><b>NIF :</b> '+esc(s.nif):'')+
+       (((()=>{try{return localStorage.getItem('egtph_hide_rh')!=='1'}catch(e){return true}})())?'<br><b>RC :</b> '+esc(s.rc)+'<br><b>NIF :</b> '+esc(s.nif):'')+
      '</div>'+
    '</div>'+
-   (D.band===false||!((()=>{try{return localStorage.getItem('egtph_legal')==='1'}catch(e){return false}})())?'':
+   (D.band===false||!((()=>{try{return localStorage.getItem('egtph_hide_rh')!=='1'}catch(e){return true}})())?'':
    '<div class="lh-band">'+
      '<span><b>NIS :</b> '+esc(s.nis||'')+'</span>'+
      '<span><b>NIN :</b> '+esc(s.nin||'')+'</span>'+
@@ -1673,7 +1673,7 @@ function docHeader(D){
 function docFband(){
   const s=S.settings, G=LANG==='ar';
   return '<div class="doc-fband">'+
-     '<span><b>EGTPH</b>'+(((()=>{try{return localStorage.getItem('egtph_legal')==='1'}catch(e){return false}})())?' — RC : '+esc(s.rc)+' — NIF : '+esc(s.nif):'')+'</span>'+
+     '<span><b>EGTPH</b>'+(((()=>{try{return localStorage.getItem('egtph_hide_rh')!=='1'}catch(e){return true}})())?' — RC : '+esc(s.rc)+' — NIF : '+esc(s.nif):'')+'</span>'+
      '<span class="mid">'+t('doc_conforme')+'</span>'+
      '<span>📞 '+esc(s.tel||'')+' — '+esc(s.wilaya)+', '+(G?'الجزائر':'Algérie')+'</span>'+
    '</div>';
@@ -2848,7 +2848,7 @@ function exportLnExcel(){
   const nC=head.length,ar=LANG==='ar',s=S.settings;
   const title=t('doc_listtitle'),sub=(s.wilaya||'')+', '+t('doc_le')+' '+fd(tod())+' — '+t('doc_effectif')+' : '+body.length+' '+t('workers_u');
   const company=ar?(s.rsAr||''):(s.rsFr||'');
-  const legal=((()=>{try{return localStorage.getItem('egtph_legal')==='1'}catch(e){return false}})())?'RC : '+(s.rc||'')+'   NIF : '+(s.nif||'')+'   NIS : '+(s.nis||'')+'   N° CNAS : '+(s.cnasNum||''):'';
+  const legal=((()=>{try{return localStorage.getItem('egtph_hide_rh')!=='1'}catch(e){return true}})())?'RC : '+(s.rc||'')+'   NIF : '+(s.nif||'')+'   NIS : '+(s.nis||'')+'   N° CNAS : '+(s.cnasNum||''):'';
   const pad=a=>{const r=a.slice();while(r.length<nC)r.push('');return r;};
   const rows=[
     {cells:pad([company]),style:2,height:20},
