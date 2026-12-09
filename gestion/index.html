@@ -4085,6 +4085,7 @@ function renderIR(rec, cid) {
     +'</select></div>'
     +'<div class="fg" style="margin:0"><label>TVA %</label><input type="number" value="'+(info.tvaRate||0)+'" min="0" max="100" onchange="updateInvInfo(\''+rec.id+'\',\'tvaRate\',this.value,\''+cid+'\')"></div>'
     +'<div class="fg" style="margin:0"><label>Ref.</label><input type="text" value="'+esc(info.ref||'')+'" onchange="updateInvInfo(\''+rec.id+'\',\'ref\',this.value,\''+cid+'\')"></div>'
+    +'<div class="fg" style="margin:0"><label>الوجهة / Destination</label><input type="text" value="'+esc(info.dest||'')+'" placeholder="مثلاً: أم الدروع" onchange="updateInvInfo(\''+rec.id+'\',\'dest\',this.value,\''+cid+'\')"></div>'
     +'</div>';
 
   var totBox = es.length ? '<div style="background:var(--bg3);border:1px solid var(--bdr);border-radius:var(--rs);padding:12px;max-width:340px;margin-right:auto;margin-top:10px">'
@@ -8139,6 +8140,7 @@ function printInvoiceRecord(rec, c, inclSigns) {
     +'<td style="padding:7px 12px;border:1px solid #c8d0db"><strong>Client :</strong> '+c.name+'</td></tr>'
     +'<tr><td style="padding:7px 12px;border:1px solid #c8d0db"><strong>Réf. :</strong> '+(info.ref||'—')+'</td>'
     +'<td style="padding:7px 12px;border:1px solid #c8d0db"><strong>Paiement :</strong> '+(info.paiement||'ESPECES')+'</td></tr>'
+    +(info.dest?'<tr><td colspan="2" style="padding:7px 12px;border:1px solid #c8d0db"><strong>Destination :</strong> '+esc(info.dest)+'</td></tr>':'')
     +'</table>';
 
   var itemRows = es.map(function(e,i){
@@ -11035,6 +11037,7 @@ if (document.readyState === 'loading') {
       + '<div class="fg" style="margin:0"><label>Paiement</label><select onchange="updateInvInfo(\''+rec.id+'\',\'paiement\',this.value,\''+cid+'\')">'+pOpts.map(m=>'<option value="'+safe(m)+'" '+((info.paiement||'ESPECES')===m?'selected':'')+'>'+safe(m)+'</option>').join('')+'</select></div>'
       + '<div class="fg" style="margin:0"><label>TVA %</label><input type="number" value="'+safe(info.tvaRate||0)+'" min="0" max="100" onchange="updateInvInfo(\''+rec.id+'\',\'tvaRate\',this.value,\''+cid+'\')"></div>'
       + '<div class="fg" style="margin:0"><label>Ref.</label><input type="text" value="'+safe(info.ref||'')+'" onchange="updateInvInfo(\''+rec.id+'\',\'ref\',this.value,\''+cid+'\')"></div>'
+       + '<div class="fg" style="margin:0"><label>الوجهة / Destination</label><input type="text" value="'+safe(info.dest||'')+'" placeholder="مثلاً: أم الدروع" onchange="updateInvInfo(\''+rec.id+'\',\'dest\',this.value,\''+cid+'\')"></div>'
       + '</div>';
     const totBox = es.length ? '<div style="background:var(--bg3);border:1px solid var(--bdr);border-radius:var(--rs);padding:12px;max-width:340px;margin-right:auto;margin-top:10px">'
       + '<table style="width:100%;border-collapse:collapse;font-size:12px">'
@@ -16907,7 +16910,16 @@ body[data-gz="sm"] .tw table th{font-size:10.5px!important}
   function build(cid){
     var rs = (typeof records!=='undefined'?records:[]).filter(function(r){ return r.clientId===cid; });
     if (!rs.length) return '';
-    var ic = {trucks:'🚛', machines:'🏗', stock:'📦'};
+    // عميل فواتير فقط: الفواتير مرقّمة حسب التاريخ (فاتورة 1، 2، 3…) بدل «السجلات»
+    var invOnly = rs.every(function(r){ return r.type==='invoice'; });
+    var invNo = {};
+    if (invOnly) {
+      rs.slice().sort(function(a,b){
+        var da=String((a.invoiceInfo||{}).date||a.startDate||''), db=String((b.invoiceInfo||{}).date||b.startDate||'');
+        return da.localeCompare(db) || String(a.createdAt||'').localeCompare(String(b.createdAt||''));
+      }).forEach(function(r,i){ invNo[r.id] = i+1; });
+    }
+    var ic = {trucks:'🚛', machines:'🏗', stock:'📦', invoice:'🧾'};
     var gT=0, gP=0;
     // نفس ترتيب الموردين: الزائد أولاً، ثم المتبقي، ثم المسدَّد، ثم بلا حركة — الأكبر مبلغاً أولاً
     var rows = rs.map(function(r){
@@ -16916,7 +16928,7 @@ body[data-gz="sm"] .tw table th{font-size:10.5px!important}
       var tot = num(rt.amount), paid = num(st.paid), rem = Math.round((tot - paid)*100)/100;
       var k = rem < 0 ? 'cred' : rem > 0 ? 'due' : (tot||paid) ? 'paid' : 'none';
       return {r:r, rt:rt, tot:tot, paid:paid, rem:rem, k:k, rank:{cred:0,due:1,paid:2,none:3}[k]};
-    }).sort(function(a,b){ return (a.rank-b.rank) || (Math.abs(b.rem)||b.tot) - (Math.abs(a.rem)||a.tot); });
+    }).sort(function(a,b){ return invOnly ? (invNo[a.r.id]-invNo[b.r.id]) : ((a.rank-b.rank) || (Math.abs(b.rem)||b.tot) - (Math.abs(a.rem)||a.tot)); });
     var body = rows.map(function(x){
       var r = x.r, rt = x.rt, tot = x.tot, paid = x.paid, rem = x.rem;
       gT += tot; gP += paid;
@@ -16931,8 +16943,12 @@ body[data-gz="sm"] .tw table th{font-size:10.5px!important}
       if (num(rt.kg))    qty.push(fn(rt.kg)+' kg');
       if (num(rt.hours)) qty.push(fn(rt.hours)+' ساعة');
       var on = (typeof activeRid!=='undefined' && activeRid===r.id);
+      var inf = (r.type==='invoice') ? (r.invoiceInfo||{}) : null;
+      if (inf && inf.dest) qty.push('📍 '+e(inf.dest));
+      if (inf && inf.date && typeof fD==='function') qty.push(fD(inf.date));
+      var label = invOnly ? ('فاتورة '+(inf.num ? e(inf.num) : invNo[r.id])+' — '+e(r.name)) : e(r.name);
       return '<tr class="rrow eg-rs-'+x.k+(on?' on':'')+'" data-rid="'+e(r.id)+'">'
-        + '<td><div class="nm">'+(on?'📂':(ic[r.type]||'📄'))+' '+e(r.name)
+        + '<td><div class="nm">'+(on?'📂':(ic[r.type]||'📄'))+' '+label
         +   (on?' <span class="open-pill">● مفتوح</span>':'')+'</div>'
         +   '<div class="sub"><span class="chip '+x.k+'">'+chip+'</span>'
         +     (qty.length ? '<span class="q">'+qty.join(' · ')+'</span>' : '')+'</div>'
@@ -16944,9 +16960,9 @@ body[data-gz="sm"] .tw table th{font-size:10.5px!important}
     }).join('');
     var gR = gT - gP;
     return '<div id="eg-rectbl">'
-      + '<div class="rh"><span class="t">📋 سجلات العميل</span><span class="c">'+rs.length+' سجل</span></div>'
+      + '<div class="rh"><span class="t">'+(invOnly?'🧾 فواتير العميل':'📋 سجلات العميل')+'</span><span class="c">'+rs.length+(invOnly?' فاتورة':' سجل')+'</span></div>'
       + '<div style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table>'
-      + '<thead><tr><th>السجل</th><th class="num">الإجمالي</th><th class="num">المسدَّد</th><th class="num">المتبقي</th></tr></thead>'
+      + '<thead><tr><th>'+(invOnly?'الفاتورة':'السجل')+'</th><th class="num">الإجمالي</th><th class="num">المسدَّد</th><th class="num">المتبقي</th></tr></thead>'
       + '<tbody>' + body
       + '<tr class="tot"><td>∑ المجموع</td>'
       +   '<td class="num" style="color:var(--gold2)">'+money(gT)+'</td>'
@@ -16965,6 +16981,15 @@ body[data-gz="sm"] .tw table th{font-size:10.5px!important}
         var html = build(cid); if (!html) return;
         host.innerHTML = html;
         host.dataset.egDone = cid;
+        // عميل فواتير فقط: «الفواتير» بدل «السجلات» في التبويب والعنوان وزر الإضافة
+        var rsC = (typeof records!=='undefined'?records:[]).filter(function(r){ return r.clientId===cid; });
+        if (rsC.length && rsC.every(function(r){ return r.type==='invoice'; })) {
+          var root = document.getElementById('content');
+          var tb = root && root.querySelector('#u2-tabs [data-t="rec"]'); if (tb) tb.textContent = 'الفواتير';
+          var pane = root && root.querySelector('[data-pane="rec"]');
+          var sh = pane && pane.querySelector('.sh-t'); if (sh) sh.innerHTML = '<span>🧾</span>الفواتير';
+          var ab = pane && pane.querySelector('button[onclick^="addRecord"]'); if (ab) ab.textContent = '＋ فاتورة جديدة';
+        }
         host.querySelectorAll('tr.rrow').forEach(function(tr){
           tr.addEventListener('click', function(){
             try { activeRid = tr.dataset.rid; renderCD(cid); } catch(_) {}
