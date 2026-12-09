@@ -342,6 +342,9 @@ header{
   color:var(--text-dim);
 }
 .check-pill input{accent-color:var(--gold);width:17px;height:17px;flex-shrink:0;}
+.check-pill:has(input:disabled){opacity:.75;cursor:not-allowed;}
+.lock-btn{display:block;width:100%;margin-top:8px;padding:9px 12px;border-radius:12px;border:1px dashed var(--gold,#9a7b3c);background:transparent;color:inherit;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;}
+.lock-btn.open{border-style:solid;}
 .check-pill.done{
   background:#ffffff;
   border-color:var(--gold);
@@ -929,7 +932,7 @@ function renderStats(){
   });
 
   const cards = [
-    {key:'all',        label:'إجمالي المشاريع', count: all.length,      cls:''},
+    {key:'all',        label:'الجارية', count: all.length - counts.closed, cls:''},
     {key:'late',       label:'متأخر',           count: counts.late,     cls:'late'},
     {key:'soon',       label:'قريب',            count: counts.soon,     cls:'soon'},
     {key:'ontime',     label:'في موعده',        count: counts.ontime,   cls:'ontime'},
@@ -989,6 +992,8 @@ function renderList(){
     all = all.filter(p => isProjectIncomplete(p));
   } else if(currentFilter !== "all"){
     all = all.filter(p => computeStatus(p) === currentFilter);
+  } else if(!searchQuery.trim()){
+    all = all.filter(p => computeStatus(p) !== "closed"); // المغلقة تظهر فقط في خانة «مغلق» أو بالبحث
   }
 
   if(searchQuery.trim()){
@@ -1054,6 +1059,9 @@ function renderList(){
   root.querySelectorAll('[data-share]').forEach(el=>{
     el.addEventListener('click', ()=> shareProject(el.dataset.share));
   });
+  root.querySelectorAll('[data-unlock]').forEach(el=>{
+    el.addEventListener('click', ()=> toggleLock(el.dataset.unlock));
+  });
   root.querySelectorAll('[data-toggle]').forEach(el=>{
     el.addEventListener('change', (e)=> toggleField(el.dataset.toggle, el.dataset.field, e.target.checked));
   });
@@ -1111,6 +1119,7 @@ function renderCard(p){
 
   // الشارة الزمنية تظهر فقط إن لم تكن الحالة "incomplete" (لأن "incomplete" نفسها سُتعرض كشارة منفصلة أدناه) ولم تكن "far"
   const showTimeBadge = (status !== "far" && status !== "incomplete");
+  const locked = (status === "closed" && !unlockedIds[p.id]);
 
   return `
   <div class="proj-card status-${status}">
@@ -1148,14 +1157,15 @@ function renderCard(p){
 
     <div class="proj-actions">
       <label class="check-pill ${p.finallyReceived?'done':''}">
-        <input type="checkbox" data-toggle="${p.id}" data-field="finallyReceived" ${p.finallyReceived?'checked':''}>
+        <input type="checkbox" data-toggle="${p.id}" data-field="finallyReceived" ${p.finallyReceived?'checked':''} ${locked?'disabled':''}>
         تم الاستلام النهائي
       </label>
       <label class="check-pill ${p.guaranteeReturned?'done':''}">
-        <input type="checkbox" data-toggle="${p.id}" data-field="guaranteeReturned" ${p.guaranteeReturned?'checked':''}>
+        <input type="checkbox" data-toggle="${p.id}" data-field="guaranteeReturned" ${p.guaranteeReturned?'checked':''} ${locked?'disabled':''}>
         تم استرجاع الكفالة
       </label>
     </div>
+    ${status === "closed" ? `<button class="lock-btn ${locked?'':'open'}" data-unlock="${p.id}">${locked ? '🔒 مقفل — اضغط لفتح القفل' : '🔓 القفل مفتوح — اضغط لإعادة القفل'}</button>` : ''}
 
     ${p.notes ? `<div class="remaining-row" style="margin-top:8px;"><b>ملاحظات</b><span style="font-weight:500;">${escapeHtml(p.notes)}</span></div>` : ''}
 
@@ -1249,6 +1259,8 @@ function getFilteredProjectsForExport(){
     all = all.filter(p => isProjectIncomplete(p));
   } else if(currentFilter !== "all"){
     all = all.filter(p => computeStatus(p) === currentFilter);
+  } else if(!searchQuery.trim()){
+    all = all.filter(p => computeStatus(p) !== "closed"); // المغلقة تظهر فقط في خانة «مغلق» أو بالبحث
   }
   if(searchQuery.trim()){
     const q = searchQuery.trim().toLowerCase();
@@ -1589,9 +1601,19 @@ document.getElementById('saveProjectBtn').addEventListener('click', ()=>{
 });
 
 /* ---------- Toggle checkboxes ---------- */
+/* ---------- قفل المشاريع المغلقة: لا يمكن إلغاء الاستلام النهائي أو الكفالة إلا بعد فتح القفل ---------- */
+const unlockedIds = {}; // فتح مؤقت في هذه الجلسة فقط
+function toggleLock(id){
+  if(unlockedIds[id]){ delete unlockedIds[id]; renderList(); return; }
+  if(!confirm('فتح قفل هذا المشروع المغلق للتعديل على «تم الاستلام النهائي» و«تم استرجاع الكفالة»؟')) return;
+  unlockedIds[id] = true;
+  renderList();
+}
 function toggleField(id, field, value){
   const p = DB.projects[id];
   if(!p) return;
+  if(computeStatus(p) === "closed" && !unlockedIds[id]){ render(); return; } // حماية إضافية
+  delete unlockedIds[id]; // بعد أي تغيير يعود القفل تلقائياً عند الإغلاق مجدداً
   p[field] = value;
   p._mod = nextMod();
   const fieldLabels = {finallyReceived:"تم الاستلام النهائي", guaranteeReturned:"تم استرجاع الكفالة"};
