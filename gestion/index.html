@@ -16917,7 +16917,7 @@ body[data-gz="sm"] .tw table th{font-size:10.5px!important}
       rs.slice().sort(function(a,b){
         var da=String((a.invoiceInfo||{}).date||a.startDate||''), db=String((b.invoiceInfo||{}).date||b.startDate||'');
         return da.localeCompare(db) || String(a.createdAt||'').localeCompare(String(b.createdAt||''));
-      }).forEach(function(r,i){ invNo[r.id] = i+1; });
+      }).filter(function(r){ return (r.invoiceInfo||{}).kind!=='cash'; }).forEach(function(r,i){ invNo[r.id] = i+1; });
     }
     var ic = {trucks:'🚛', machines:'🏗', stock:'📦', invoice:'🧾'};
     var gT=0, gP=0;
@@ -16928,7 +16928,7 @@ body[data-gz="sm"] .tw table th{font-size:10.5px!important}
       var tot = num(rt.amount), paid = num(st.paid), rem = Math.round((tot - paid)*100)/100;
       var k = rem < 0 ? 'cred' : rem > 0 ? 'due' : (tot||paid) ? 'paid' : 'none';
       return {r:r, rt:rt, tot:tot, paid:paid, rem:rem, k:k, rank:{cred:0,due:1,paid:2,none:3}[k]};
-    }).sort(function(a,b){ return invOnly ? (invNo[a.r.id]-invNo[b.r.id]) : ((a.rank-b.rank) || (Math.abs(b.rem)||b.tot) - (Math.abs(a.rem)||a.tot)); });
+    }).sort(function(a,b){ return invOnly ? ((invNo[a.r.id]||999)-(invNo[b.r.id]||999)) : ((a.rank-b.rank) || (Math.abs(b.rem)||b.tot) - (Math.abs(a.rem)||a.tot)); });
     var body = rows.map(function(x){
       var r = x.r, rt = x.rt, tot = x.tot, paid = x.paid, rem = x.rem;
       gT += tot; gP += paid;
@@ -16946,9 +16946,11 @@ body[data-gz="sm"] .tw table th{font-size:10.5px!important}
       var inf = (r.type==='invoice') ? (r.invoiceInfo||{}) : null;
       if (inf && inf.dest) qty.push('📍 '+e(inf.dest));
       if (inf && inf.date && typeof fD==='function') qty.push(fD(inf.date));
-      var label = invOnly ? ('فاتورة '+(inf.num ? e(inf.num) : invNo[r.id])+' — '+e(r.name)) : e(r.name);
+      // مبالغ مسلَّمة للعميل (kind=cash) ليست فاتورة: بلا ترقيم
+      var isCash = !!(inf && inf.kind==='cash');
+      var label = (invOnly && !isCash) ? ('فاتورة '+(inf.num ? e(inf.num) : invNo[r.id])+' — '+e(r.name)) : e(r.name);
       return '<tr class="rrow eg-rs-'+x.k+(on?' on':'')+'" data-rid="'+e(r.id)+'">'
-        + '<td><div class="nm">'+(on?'📂':(ic[r.type]||'📄'))+' '+label
+        + '<td><div class="nm">'+(on?'📂':(isCash?'💵':(ic[r.type]||'📄')))+' '+label
         +   (on?' <span class="open-pill">● مفتوح</span>':'')+'</div>'
         +   '<div class="sub"><span class="chip '+x.k+'">'+chip+'</span>'
         +     (qty.length ? '<span class="q">'+qty.join(' · ')+'</span>' : '')+'</div>'
