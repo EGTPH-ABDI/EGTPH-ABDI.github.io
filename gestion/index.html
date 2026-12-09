@@ -8009,6 +8009,7 @@ function openPrintWin(html) {
     + '#_print_ov{position:fixed;inset:0;z-index:9999;background:#fff;overflow:auto;direction:rtl;font-family:Arial,Tahoma,sans-serif;color:#1a1a2e}'
     + '#_print_ov .print-toolbar{position:sticky;top:0;z-index:20;display:flex;gap:10px;justify-content:center;align-items:center;padding:10px 16px;background:#f0f4f8;border-bottom:2px solid #c9a84c}'
     + '#_print_ov .print-doc>.np{display:none!important}'
+    + '#_print_ov .print-toolbar{flex-wrap:wrap}'
     + '@media print{html,body{height:auto!important;overflow:visible!important;background:#fff!important}'
     + '#app,.sb-ov,#_print_ov>.print-toolbar,#_print_ov .np{display:none!important}'
     + '#_print_ov{position:static!important;inset:auto!important;height:auto!important;max-height:none!important;overflow:visible!important;display:block!important;background:#fff!important}'
@@ -8019,11 +8020,95 @@ function openPrintWin(html) {
     + '}</style>';
   var bar = '<div class="print-toolbar">'
     + '<span style="font-size:11px;color:#555;flex:1">📄 ' + esc(APP_NAME || 'EGTPH Gestion Pro') + '</span>'
-    + '<button onclick="window.print()" style="padding:9px 24px;background:#0f2942;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-weight:700;box-shadow:0 2px 8px rgba(15,41,66,.3)">🖨 طباعة</button>'
+    + '<button onclick="window.print()" style="padding:9px 18px;background:#0f2942;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-weight:700;box-shadow:0 2px 8px rgba(15,41,66,.3)">🖨 طباعة</button>'
+    + '<button onclick="egtphPrintPdf(false)" style="padding:9px 14px;background:#fff;color:#0f2942;border:1.5px solid #0f2942;border-radius:8px;cursor:pointer;font-size:13px;font-weight:700">⬇ PDF</button>'
+    + '<button onclick="egtphPrintPdf(true)" style="padding:9px 14px;background:#c9a84c;color:#1a1a2e;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-weight:800">📤 مشاركة</button>'
     + '<button onclick="closePrintOv()" style="padding:9px 18px;background:#555;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-weight:700">✕ إغلاق</button>'
     + '</div>';
   ov.innerHTML = runtimeCss + bar + '<div class="print-doc">' + docCss + bodyMarkup + '</div>';
+  try { ov.dataset.title = (parsed && parsed.title) ? parsed.title : 'EGTPH'; } catch (_) {}
   ov.style.display = 'block';
+}
+// تحميل الوثيقة PDF أو مشاركتها (html2pdf يُحمَّل عند أول استعمال فقط)
+async function egtphPrintPdf(share) {
+  var ov = document.getElementById('_print_ov'), doc = ov && ov.querySelector('.print-doc');
+  if (!doc) return;
+  var btns = ov.querySelectorAll('.print-toolbar button');
+  btns.forEach(function(b){ b.disabled = true; b.style.opacity = '.55'; });
+  var name = String(ov.dataset.title || 'EGTPH').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim() || 'EGTPH';
+  var fname = name + '.pdf', holder = null;
+  try {
+    if (!window.html2pdf) {
+      await new Promise(function(res, rej){
+        var sc = document.createElement('script');
+        sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+        sc.onload = res; sc.onerror = function(){ rej(new Error('html2pdf')); };
+        document.head.appendChild(sc);
+      });
+    }
+    // نسخة خارج نافذة المعاينة في أعلى يسار الصفحة (RTL + التمرير يزيحان الالتقاط)
+    holder = document.createElement('div');
+    holder.style.cssText = 'position:absolute;left:0;top:0;width:733px;direction:ltr;background:#fff;z-index:-1;pointer-events:none';
+    var clone = doc.cloneNode(true);
+    clone.classList.add('pdf-cap');
+    clone.setAttribute('dir', 'rtl');
+    clone.style.cssText = 'width:100%;box-sizing:border-box;direction:rtl;background:#fff;padding:0 6px;font-family:Arial,Tahoma,sans-serif;color:#1a1a2e';
+    clone.insertAdjacentHTML('afterbegin', '<style>.pdf-cap *{letter-spacing:0!important}.pdf-cap .np{display:none!important}</style>');
+    // html2canvas يُسقط المسافات بين الكلمات العربية: نثبّتها بمسافة غير قابلة للكسر
+    (function fixAr(node){
+      var AR = /[\u0600-\u06FF]/, RUN = /[\u0600-\u06FF\u064B-\u0652]+(?:[ \u00a0]+[\u0600-\u06FF\u064B-\u0652]+)*/g;
+      if (node.nodeType === 3) {
+        var v = node.nodeValue;
+        if (!AR.test(v)) return;
+        if (!/[A-Za-z0-9\u2014\u2013%]/.test(v)) { node.nodeValue = v.replace(/ /g, '\u00a0'); return; }
+        // نص مختلط (عربي + لاتيني/أرقام): كل جزء في صندوق مستقل بهامش بدل المسافة
+        var frag = document.createDocumentFragment(), last = 0, m;
+        var push = function(t){ t = t.replace(/^[ \u00a0]+|[ \u00a0]+$/g, ''); if (!t) return; var sp = document.createElement('span'); sp.style.cssText = 'display:inline-block;margin:0 .16em'; sp.textContent = t.replace(/ /g, '\u00a0'); frag.appendChild(sp); };
+        RUN.lastIndex = 0;
+        var pushOther = function(t){
+          // كلمات لاتينية متتالية تبقى معاً من اليسار لليمين (Buses Ø600)، والأرقام والرموز كل واحد وحده
+          var grp = [], LAT = /[A-Za-z\u00C0-\u024F]/;
+          var flush = function(){ if (!grp.length) return; var sp = document.createElement('span'); sp.style.cssText = 'display:inline-block;margin:0 .16em;direction:ltr;unicode-bidi:isolate'; sp.textContent = grp.join(' '); frag.appendChild(sp); grp = []; };
+          t.split(/[ \u00a0]+/).forEach(function(w){ if (!w) return; if (LAT.test(w)) grp.push(w); else { flush(); push(w); } });
+          flush();
+        };
+        while ((m = RUN.exec(v))) { pushOther(v.slice(last, m.index)); push(m[0]); last = m.index + m[0].length; }
+        pushOther(v.slice(last));
+        node.parentNode.replaceChild(frag, node);
+        return;
+      }
+      if (node.nodeName === 'STYLE' || node.nodeName === 'SCRIPT') return;
+      var kids = Array.prototype.slice.call(node.childNodes);
+      for (var k = 0; k < kids.length; k++) fixAr(kids[k]);
+    })(clone);
+    holder.appendChild(clone);
+    document.body.appendChild(holder);
+    var sx = window.scrollX, sy = window.scrollY;
+    window.scrollTo(0, 0);
+    var blob = await window.html2pdf().set({
+      margin: [8, 8, 10, 8], filename: fname,
+      image: { type: 'jpeg', quality: 0.96 },
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: 733, scrollX: 0, scrollY: 0, x: 0, y: 0 },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+      pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.ist-card-h', '.bx', '.signs'] }
+    }).from(clone).outputPdf('blob');
+    try { window.scrollTo(sx, sy); } catch (_) {}
+    var file = new File([blob], fname, { type: 'application/pdf' });
+    if (share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: name });
+    } else {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = fname;
+      document.body.appendChild(a); a.click();
+      setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+      if (share && typeof T === 'function') T('المشاركة غير متاحة هنا — تم تنزيل الملف PDF', 'info');
+    }
+  } catch (e) {
+    if (!(e && e.name === 'AbortError') && typeof T === 'function') T('تعذّر إنشاء PDF — تحقق من الاتصال', 'error');
+  } finally {
+    if (holder && holder.parentNode) holder.parentNode.removeChild(holder);
+    btns.forEach(function(b){ b.disabled = false; b.style.opacity = ''; });
+  }
 }
 function closePrintOv() {
   var ov = document.getElementById('_print_ov');
@@ -8200,6 +8285,126 @@ function printInvoiceRecord(rec, c, inclSigns) {
     openPrintWin(html);
   });
 }
+// ── كشف حساب لعميل فواتير فقط: كل فاتورة ببنودها + HT / TVA / TTC + ملخص ──
+function printInvoiceStatement(c, recs, o) {
+  o = o || {};
+  const n = v => parseFloat(v) || 0;
+  const r2 = v => Math.round(n(v) * 100) / 100;
+  const now = new Date();
+  const dOf = r => String((r.invoiceInfo || {}).date || r.startDate || '');
+  const sorted = recs.slice().sort((a, b) => dOf(a).localeCompare(dOf(b)) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  let no = 0, gHT = 0, gTVA = 0, gTTC = 0, nInv = 0, pendCount = 0;
+  const recap = [];
+  let cards = '';
+  sorted.forEach(r => {
+    const inf = r.invoiceInfo || {}, cash = inf.kind === 'cash';
+    if (!cash) no++;
+    const es = entries.filter(e => e.recordId === r.id && e.type === 'invoice').sort((a, b) => n(a.order) - n(b.order));
+    if (!es.length) return;
+    const label = cash ? r.name : ('فاتورة ' + (inf.num || inf.invoiceNo || no) + ' — ' + r.name);
+    let ht = 0;
+    const rows = es.map((e, i) => {
+      const pend = e.priceStatus === 'pending';
+      const q = n(e.qty), pu = n(e.unitPrice), amt = pend ? 0 : r2(q * pu);
+      if (pend) pendCount++;
+      ht += amt;
+      return '<tr><td class="c ist-n">' + (i + 1) + '</td><td class="ist-d">' + esc(e.designation || '—') + '</td>'
+        + '<td class="c amt">' + fN(q) + '</td><td class="c">' + esc(e.unit || '') + '</td>'
+        + '<td class="r amt">' + (pend ? '<span class="ist-pend">لم يُتفق</span>' : fDA(pu)) + '</td>'
+        + '<td class="r amt">' + (pend ? '—' : fDA(amt)) + '</td></tr>';
+    }).join('');
+    ht = r2(ht);
+    const rate = cash ? 0 : n(inf.tvaRate);
+    const tva = r2(ht * rate / 100), ttc = r2(ht + tva);
+    gHT += ht; gTVA += tva; gTTC += ttc; if (!cash) nInv++;
+    recap.push({ label: label, cash: cash, ht: ht, rate: rate, tva: tva, ttc: ttc });
+    const meta = [];
+    if (inf.dest) meta.push('📍 ' + esc(inf.dest));
+    if (dOf(r)) meta.push('📅 ' + fD(dOf(r)));
+    if (inf.blNo) meta.push('BL : ' + esc(inf.blNo));
+    const foot = cash
+      ? '<tr class="ist-ttc"><td colspan="5">المجموع</td><td class="r amt">' + fDA(ttc) + '</td></tr>'
+      : '<tr class="ist-sub"><td colspan="5">المبلغ خارج الرسم <span class="ist-fr">Total HT</span></td><td class="r amt">' + fDA(ht) + '</td></tr>'
+        + '<tr class="ist-sub"><td colspan="5">الرسم على القيمة المضافة <span class="ist-fr">TVA ' + fN(rate) + ' %</span></td><td class="r amt">' + fDA(tva) + '</td></tr>'
+        + '<tr class="ist-ttc"><td colspan="5">المبلغ بكل الرسوم <span class="ist-fr">Total TTC</span></td><td class="r amt">' + fDA(ttc) + '</td></tr>';
+    cards += '<div class="ist-card">'
+      + '<div class="ist-card-h"><div class="ist-t">' + (cash ? '💵 ' : '') + esc(label) + '</div>'
+      + (meta.length ? '<div class="ist-m">' + meta.join('<span class="ist-dot">·</span>') + '</div>' : '') + '</div>'
+      + '<table class="ist-tb"><thead><tr><th class="c" style="width:26px">N°</th><th>التعيين <span class="ist-fr">Désignation</span></th><th class="c">الكمية</th><th class="c">الوحدة</th><th class="r">سعر الوحدة HT</th><th class="r">المبلغ HT</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody><tfoot>' + foot + '</tfoot></table></div>';
+  });
+  gHT = r2(gHT); gTVA = r2(gTVA); gTTC = r2(gTTC);
+  const ct = getCT(c.id);
+  const paid = r2(ct.totalPaid);
+  const rem = r2(gTTC - paid);
+
+  const recapRows = recap.map(x => '<tr><td>' + (x.cash ? '💵 ' : '') + esc(x.label) + '</td><td class="r amt">' + fDA(x.ht) + '</td><td class="c">' + (x.cash ? '—' : '<span class="ist-pct">' + fN(x.rate) + ' %</span>') + '</td><td class="r amt">' + fDA(x.tva) + '</td><td class="r amt">' + fDA(x.ttc) + '</td></tr>').join('');
+
+  let pays = '';
+  if (o.inclPays !== false) {
+    const cp = payments.filter(p => p.clientId === c.id), ca = advances.filter(a => a.clientId === c.id && a.status !== 'X');
+    if (cp.length || ca.length) {
+      const rowsP = cp.map(p => ({ d: p.date, k: 'دفعة', m: p.method || '—', a: n(p.amount), note: p.note || '' }))
+        .concat(ca.map(a => ({ d: a.date, k: a.type || 'تسبيق', m: a.method || '—', a: n(a.amount), note: a.note || '' })))
+        .sort((x, y) => String(x.d || '').localeCompare(String(y.d || '')));
+      pays = '<div class="ist-sec">💰 المدفوعات</div><table class="ist-tb"><thead><tr><th>التاريخ</th><th>النوع</th><th>الطريقة</th><th>ملاحظة</th><th class="r">المبلغ</th></tr></thead><tbody>'
+        + rowsP.map(x => '<tr><td>' + (x.d ? fD(x.d) : '—') + '</td><td>' + esc(x.k) + '</td><td>' + esc(x.m) + '</td><td>' + esc(x.note) + '</td><td class="r amt" style="color:#1d6f42">' + fDA(x.a) + '</td></tr>').join('')
+        + '</tbody><tfoot><tr class="ist-ttc"><td colspan="4">مجموع المدفوعات</td><td class="r amt">' + fDA(paid) + '</td></tr></tfoot></table>';
+    }
+  }
+
+  const css = '<style>'
+    + '.ist-head{display:flex;justify-content:space-between;align-items:stretch;gap:12px;margin:4px 0 14px}'
+    + '.ist-cl{flex:1;border:1px solid #d8dee8;border-radius:10px;padding:10px 14px;background:#fafbfd}'
+    + '.ist-cl .k{font-size:9px;color:#8a94a6;letter-spacing:.4px}.ist-cl .v{font-size:16px;font-weight:900;color:#0f2942;margin-top:2px}'
+    + '.ist-cl .s{font-size:10px;color:#5b6475;margin-top:3px}'
+    + '.ist-kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}'
+    + '.ist-kpi div{border:1px solid #d8dee8;border-radius:10px;padding:8px 10px;text-align:center;background:#fff}'
+    + '.ist-kpi b{display:block;font-size:14px;font-weight:900;color:#0f2942;direction:ltr;unicode-bidi:isolate}'
+    + '.ist-kpi span{font-size:9px;color:#8a94a6}'
+    + '.ist-kpi .rem{border:2px solid #0f2942}.ist-kpi .rem b{color:#b42318}'
+    + '.ist-card{border:1px solid #d8dee8;border-radius:10px;margin:0 0 14px;overflow:hidden;break-inside:avoid;page-break-inside:avoid}'
+    + '.ist-card-h{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 12px;padding:8px 12px;background:#f3f5f9;border-bottom:2px solid #c9a84c}'
+    + '.ist-t{font-size:12.5px;font-weight:900;color:#0f2942}.ist-m{font-size:10px;color:#5b6475}.ist-dot{margin:0 6px;color:#b8c0cc}'
+    + 'table.ist-tb{margin:0;border:none;border-radius:0}'
+    + 'table.ist-tb th{background:#fff;color:#5b6475;border:none;border-bottom:1px solid #d8dee8;font-size:9.5px;padding:6px 8px}'
+    + 'table.ist-tb td{border:none;border-bottom:1px solid #eef1f5;padding:6px 8px;font-size:10.5px}'
+    + 'table.ist-tb tbody tr:nth-child(even) td{background:#fbfcfe}'
+    + '.ist-n{color:#8a94a6}.ist-d{font-weight:600}.ist-fr{font-size:8.5px;color:#8a94a6;font-weight:600;margin:0 4px;direction:ltr;unicode-bidi:isolate;display:inline-block}.ist-pct{direction:ltr;unicode-bidi:isolate;display:inline-block}'
+    + '.ist-pend{color:#b45309;font-size:9px;font-weight:700}'
+    + 'tr.ist-sub td{background:#fff!important;color:#344054;font-weight:700;border-bottom:1px solid #eef1f5}'
+    + 'tr.ist-sub td:first-child,tr.ist-ttc td:first-child{text-align:left}'
+    + 'tr.ist-ttc td{background:#0f2942!important;color:#fff!important;font-weight:900;font-size:11px}'
+    + 'tr.ist-ttc .ist-fr{color:#c9d3e3}tr.ist-ttc .amt{color:#fff}'
+    + '.ist-sec{font-size:12px;font-weight:900;color:#0f2942;margin:18px 0 8px;padding-bottom:4px;border-bottom:2px solid #c9a84c}'
+    + '.ist-wrap{border:1px solid #d8dee8;border-radius:10px;overflow:hidden;margin-bottom:12px}'
+    + '.ist-words{font-size:10px;color:#5b4a12;background:#fffbf0;border:1px dashed #c9a84c;border-radius:8px;padding:7px 10px;margin:6px 0 14px}'
+    + '@media print{.ist-card,.ist-wrap{break-inside:avoid}}'
+    + '</style>';
+
+  const body = css
+    + '<div class="ist-head"><div class="ist-cl"><div class="k">العميل</div><div class="v">' + esc(c.name) + '</div>'
+    + '<div class="s">' + nInv + ' فاتورة' + (recap.some(x => x.cash) ? ' · مبالغ مسلَّمة' : '') + (c.phone ? ' · 📞 ' + esc(c.phone) : '') + (c.address ? ' · 📍 ' + esc(c.address) : '') + '</div></div></div>'
+    + '<div class="ist-kpi"><div><span>الإجمالي TTC</span><b>' + fDA(gTTC) + '</b></div><div><span>المدفوع</span><b style="color:#1d6f42">' + fDA(paid) + '</b></div><div class="rem"><span>المتبقي</span><b>' + fDA(rem) + '</b></div></div>'
+    + (pendCount ? '<div class="pending-print">⚠ ' + pendCount + ' بند بسعر غير متفق عليه وغير محسوب في الإجمالي.</div>' : '')
+    + cards
+    + '<div class="ist-sec">📋 الملخص</div>'
+    + '<div class="ist-wrap"><table class="ist-tb"><thead><tr><th>البيان</th><th class="r">HT</th><th class="c">TVA %</th><th class="r">TVA</th><th class="r">TTC</th></tr></thead><tbody>' + recapRows + '</tbody>'
+    + '<tfoot><tr class="ist-sub"><td>المبلغ خارج الرسم <span class="ist-fr">Total HT</span></td><td class="r amt" colspan="4">' + fDA(gHT) + '</td></tr>'
+    + '<tr class="ist-sub"><td>الرسم على القيمة المضافة <span class="ist-fr">TVA</span></td><td class="r amt" colspan="4">' + fDA(gTVA) + '</td></tr>'
+    + '<tr class="ist-ttc"><td>المبلغ بكل الرسوم <span class="ist-fr">Total TTC</span></td><td class="r amt" colspan="4">' + fDA(gTTC) + '</td></tr>'
+    + (paid ? '<tr class="ist-sub"><td>المدفوع</td><td class="r amt" colspan="4">' + fDA(paid) + '</td></tr><tr class="ist-ttc"><td>المتبقي</td><td class="r amt" colspan="4">' + fDA(rem) + '</td></tr>' : '')
+    + '</tfoot></table></div>'
+    + '<div class="ist-words">بالأحرف: ' + amountToWords(paid ? rem : gTTC) + '</div>'
+    + pays;
+
+  const html = printHeader('كشف حساب — ' + c.name, now.toLocaleDateString('fr-DZ')) + body
+    + (o.inclSigns !== false ? '<div class="signs"><div class="sbox">المسلِّم<div class="sline">عبدي يوسف إسلام</div></div><div class="sbox">المستلم<div class="sline">' + esc(c.name) + '</div></div></div>' : '')
+    + '<div class="foot"><span>EGTPH GP v13 — EGTPH Gestion Pro</span><span>' + now.toLocaleDateString('fr-DZ', { day: '2-digit', month: '2-digit', year: 'numeric' }) + '</span></div></body></html>';
+  openPrintWin(html);
+  try { logA('طباعة كشف حساب: ' + c.name); } catch (_) {}
+}
+
 async function buildAndPrintClient(cid, type, opts={}) {
   const {inclPays=true,inclSigns=true,inclTrucks=false,inclDaily=false,selRecId=null}=opts;
   const c = clients.find(x=>x.id===cid); if (!c) return;
@@ -8215,6 +8420,8 @@ async function buildAndPrintClient(cid, type, opts={}) {
   const scopeActivity = t.trips>0 ? fN(t.trips)+' رحلة' : (t.hours>0 ? fN(t.hours)+' ساعة' : '—');
   if (type==='summary') { printClientSummary(c,targetRecs,inclSigns); return; }
   if (type==='record'&&selRecId) { var recObj=records.find(function(r){return r.id===selRecId;}); if(recObj&&recObj.type==='invoice'){printInvoiceRecord(recObj,c,inclSigns);return;} }
+  // عميل فواتير فقط → «كشف حساب» بالفواتير وبنودها (وليس «فاتورة رسمية»)
+  if (type!=='record' && targetRecs.length && targetRecs.every(function(r){ return r.type==='invoice'; })) { printInvoiceStatement(c, targetRecs, {inclPays:inclPays, inclSigns:inclSigns}); return; }
 
   const now = new Date();
   let body = '';
