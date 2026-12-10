@@ -2046,7 +2046,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
     db.documents=db.documents||[];
     arr(g.records).forEach(rec=>{
       if(!rec||rec.deleted||rec._deleted||rec.type!=='invoice')return;
-      const inf=rec.invoiceInfo||{};if(inf.kind==='cash')return;
+      const inf=rec.invoiceInfo||{};const cash=inf.kind==='cash'; // مبالغ مسلَّمة للعميل → NOTE (دَين عليه، ليست فاتورة)
       const es=ents.filter(e=>e&&e.recordId===rec.id&&e.type==='invoice'&&!e.deleted&&!e._deleted).sort((a,b)=>(parseFloat(a.order)||0)-(parseFloat(b.order)||0));
       if(!es.length)return;
       const items=es.map(e=>({desig:String(e.designation||''),qty:String(parseFloat(e.qty)||0),unit:String(e.unit||'U'),pu:e.priceStatus==='pending'?'0':String(parseFloat(e.unitPrice)||0),avancement:100}));
@@ -2057,7 +2057,7 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
       let d=db.documents.find(x=>x&&((x.gLink&&x.gLink.inv&&x.gLink.rec===rec.id)||x.id===id));
       if(!d){
         if(del.indexOf(id)>=0)return; // حذفها المستعمل هنا: لا تُعاد
-        d={id,type:'FACTURE',num:nextNumG('FACTURE'),date,clientName:String(cl[rec.clientId]||'').trim(),refInt:String(inf.dest||rec.name||''),
+        d={id,type:cash?'PROFORMA':'FACTURE',num:cash?nextNumNT():nextNumG('FACTURE'),date,clientName:String(cl[rec.clientId]||'').trim(),refInt:String(inf.dest||rec.name||''),
           payMode:'ESPÈCES',payRef:'',bank:'',payDate:'',tvaRate:tva,garantieRate:'0',notes,items,deductions:[],
           gLink:{rec:rec.id,inv:true},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
         try{d.totals=calcTotals({items:d.items,deductions:d.deductions,tvaRate:d.tvaRate,garantieRate:d.garantieRate});}catch(e){}
@@ -2074,6 +2074,11 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
     });
     if(n){try{relinkFactClients();}catch(e){}}
     return n;
+  }
+  function nextNumNT(){
+    const y=new Date().getFullYear(),used=new Set((db.documents||[]).map(d=>d&&d.num));let k=1;
+    while(used.has('PF '+String(k).padStart(2,'0')+'/'+y)||used.has('NT '+String(k).padStart(2,'0')+'/'+y))k++;
+    return 'NT '+String(k).padStart(2,'0')+'/'+y;
   }
   function nextNumG(type){
     const y=new Date().getFullYear();let mx=0;
