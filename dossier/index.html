@@ -888,15 +888,24 @@ function vCdc(){const L=Object.entries(S.cdc||{}).sort((a,b)=>b[1].t-a[1].t);
    <div id="cdcOut">${CDCR?cdcReport(CDCR.r,CDCR.name):""}</div>
    ${L.length?`<div class="sec">تحاليل سابقة</div><div class="card">${L.map(([id,c])=>`<div class="row"><div class="t"><b>${esc(c.name)}</b><span>${fd(new Date(c.t).toISOString())} · ${esc(c.objet||"")}</span></div><button class="b" onclick="openCdc('${id}')">فتح</button></div>`).join("")}</div>`:""}`;
   $("#cdcF").onchange=e=>cdcRead([...e.target.files]);}
-async function cdcText(files){let all="";let n=0;
-  for(const f of files){if(/pdf/i.test(f.type)||/\.pdf$/i.test(f.name)){const L=await pdfjs();const doc=await L.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;
-      for(let i=1;i<=doc.numPages;i++){prog("قراءة دفتر الشروط…",i/doc.numPages*0.9,"صفحة "+i+"/"+doc.numPages);const pg=await doc.getPage(i);const tc=await pg.getTextContent();
+// قراءة سريعة لدفتر الشروط: قراءة واحدة بالذكاء الاصطناعي (دون التحقق الثلاثي ولا PaddleOCR الثقيل)، والمحرك المحلي فقط إذا فشلت
+async function cdcOcr(src){
+  try{const A=window.EGTPHOcr&&await EGTPHOcr.aiLib();if(A&&A.ready()){const r=await A.ocr(src,{hint:"دفتر الشروط — النص كاملا",private:true,maxL:2000,timeout:60000});const t=String(r&&r.text||"");if(t.replace(/\s/g,"").length>=20)return t;}}catch(e){}
+  try{const r=await EGTPHOcr.recognize(src,"ara+fra",{fast:true,paddle:false,ai:false});return (r&&r.data&&r.data.text)||"";}catch(e){return "";}}
+async function cdcPool(jobs,n,fn){let i=0;const run=async()=>{while(i<jobs.length){const k=i++;await fn(jobs[k],k);}};await Promise.all(Array.from({length:Math.min(n,jobs.length)},run));}
+async function cdcText(files){const parts=[],jobs=[];let done=0,tot=0;
+  const tick=()=>prog("قراءة دفتر الشروط…",tot?done/tot:0,done+" / "+tot+" صفحة");
+  for(const f of files){const fi=parts.length;parts.push([]);
+    if(/pdf/i.test(f.type)||/\.pdf$/i.test(f.name)){prog("فتح الملف…",0,f.name);const L=await pdfjs();const doc=await L.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;
+      for(let i=1;i<=doc.numPages;i++){const pg=await doc.getPage(i);const tc=await pg.getTextContent();
         let t="";let lastY=null;tc.items.forEach(it=>{const y=Math.round(it.transform[5]);if(lastY!==null&&Math.abs(y-lastY)>3)t+="\n";t+=it.str+" ";lastY=y;});
-        if(t.replace(/\s/g,"").length<60&&window.EGTPHOcr){const vp=pg.getViewport({scale:2.2});const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;const x=cv.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,cv.width,cv.height);await pg.render({canvasContext:x,viewport:vp}).promise;
-          try{const r=await EGTPHOcr.recognize(cv,"ara+fra",{fast:true,paddle:false});t=(r&&r.data&&r.data.text)||"";n++;}catch(e){}}
-        all+="\n"+t;}}
-    else{prog("قراءة الصور…",0.5,f.name);try{const r=await EGTPHOcr.recognize(f,"ara+fra",{fast:true});all+="\n"+((r&&r.data&&r.data.text)||"");n++;}catch(e){}}}
-  prog(false);return all;}
+        if(t.replace(/\s/g,"").length<60)jobs.push({fi,k:i-1,pg});parts[fi][i-1]=t;}}
+    else jobs.push({fi,k:0,f});}
+  tot=jobs.length;if(tot)tick();
+  await cdcPool(jobs,3,async j=>{let src=j.f;
+    if(j.pg){const b=j.pg.getViewport({scale:1}),vp=j.pg.getViewport({scale:Math.min(2.2,2000/Math.max(b.width,b.height))});const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;const x=cv.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,cv.width,cv.height);await j.pg.render({canvasContext:x,viewport:vp}).promise;src=cv;}
+    parts[j.fi][j.k]=await cdcOcr(src);done++;tick();});
+  prog(false);return parts.map(p=>p.join("\n")).join("\n");}
 async function cdcRead(files){if(!files.length)return;const text=await cdcText(files);if(text.replace(/\s/g,"").length<100){toast("لم يُقرأ نص كافٍ من الملف",4000);return;}
   const r=analyzeCDC(text),name=files[0].name.replace(/\.[^.]+$/,"");CDCR={r,name};
   if(!viewer()){const id="c"+Date.now();try{await fput(DOSSIER,D+"/cdc/"+id,{name,t:Date.now(),r,text:text.slice(0,150000)});await fput(DOSSIER,D+"/cdcIndex/"+id,{name,t:Date.now(),objet:r.objet||""});S.cdc[id]={name,t:Date.now(),objet:r.objet||""};CDCR.id=id;}catch(e){}}
