@@ -923,7 +923,7 @@ function cdcBasic(r,name){const bil=byCat("bilan").filter(p=>p.ca).sort((a,b)=>b
   const scRows=r.scoring.map(x=>{const d=ourData(x.s);let e="";if(x.per&&d&&d.n!=null){const v=Math.min(x.max||Infinity,x.pts*d.n);est+=v;estN++;e=money(v).replace(",00","")+" ن";}return `<tr><td style="text-align:right">${esc(x.s)}</td><td>${x.pts}${x.per?" / وحدة":""}${x.max?" (حد "+x.max+")":""}</td><td style="text-align:right">${d?esc(d.txt):"—"}</td><td>${e}</td></tr>`;}).join("");
   const docs=r.docs.map(d=>{const h=haveDoc(d.k);return `<div class="row"><div class="t"><b>${esc(d.n)}</b></div><span class="st ${h==="ok"?"ok":h==="no"?"er":"wa"}">${h==="ok"?"✓ في الملف":h==="no"?"✗ ناقصة":"تُحضّر خارج الملف"}</span></div>`;}).join("");
   const chk=[];
-  if(r.cat)chk.push([r.catOk,`الصنف المطلوب: ${r.cat} — صنفكم: ${cdcQual().cat}`]);
+  if(r.cat)chk.push([r.catOk,`الصنف المطلوب: ${r.cat} — درجتكم: ${cdcQual().cat}`]);
   if(r.caMin)chk.push([avg3>=r.caMin,`رقم الأعمال المطلوب: ${money(r.caMin)} دج — متوسطكم (3 سنوات): ${money(avg3)} دج`]);
   if(r.refsMin)chk.push([nAbe>=r.refsMin,`شهادات حسن التنفيذ المطلوبة: ${r.refsMin} — لديكم: ${nAbe}`]);
   if(r.years)chk.push([bil.length>=r.years,`الحصائل المطلوبة: آخر ${r.years} سنوات — المتوفر: ${bil.map(p=>p.year).join("، ")}`]);
@@ -945,11 +945,11 @@ function cdcFocus(text,max){const t=String(text||"").replace(/\r/g,"").replace(/
   for(const [i] of rank){if(len>=max)break;for(const j of [i-1,i,i+1]){if(j<0||j>=P.length||sel.has(j)||len+P[j].length>max)continue;sel.add(j);len+=P[j].length+1;}}
   return [...sel].sort((a,b)=>a-b).map(i=>P[i]).join("\n");}
 const abeYear=p=>String(p.refYear||(p.date||"").slice(0,4)||"");
-function cdcQual(){const q=S.settings.qual||{};return {cat:+q.cat||4,act:q.act||""};}
+function cdcQual(){const q=S.settings.qual||{};return {cat:+q.cat||4,act:q.act||"الري (نشاط رئيسي)"};}
 function cdcProfile(){const lim=today(),bil=byCat("bilan").filter(p=>p.ca&&p.year).sort((a,b)=>b.year-a.year);
   const avg=a=>a.length?a.reduce((s,p)=>s+p.ca,0)/a.length:0,best=(a,n)=>a.slice().sort((x,y)=>y.ca-x.ca).slice(0,n),q=cdcQual(),L=[];
   L.push("الشكل القانوني: مؤسسة فردية (شخص طبيعي) — مؤسسة أشغال عمومية وري، الشلف.");
-  L.push("شهادة التأهيل والتصنيف: الصنف "+q.cat+(q.act?" — النشاط: "+q.act:"")+(S.pieces.qualif&&S.pieces.qualif.fin?" — سارية إلى "+S.pieces.qualif.fin:""));
+  L.push("شهادة التأهيل والتصنيف: الدرجة "+q.cat+(q.act?" — النشاط: "+q.act:"")+(S.pieces.qualif&&S.pieces.qualif.fin?" — سارية إلى "+S.pieces.qualif.fin:""));
   L.push("رقم الأعمال حسب الحصائل (دج): "+(bil.map(p=>p.year+": "+Math.round(p.ca)).join(" ؛ ")||"لا توجد حصائل"));
   if(bil.length)L.push("متوسط آخر 3 سنوات: "+Math.round(avg(bil.slice(0,3)))+" ؛ متوسط آخر 5: "+Math.round(avg(bil.slice(0,5)))+" ؛ متوسط أفضل 3 من آخر 5: "+Math.round(avg(best(bil.slice(0,5),3))));
   const abes=["abe_ass","abe_aep","abe_autre"].flatMap(c=>byCat(c)).sort((a,b)=>abeYear(b).localeCompare(abeYear(a)));
@@ -1005,16 +1005,19 @@ const EQN={pelle:"حفارة (pelle)",retro:"آلة ذات مجرفتين (rétr
 function cdcEval(ai){const byY={};byCat("bilan").filter(p=>p.ca&&p.year).forEach(p=>byY[+p.year]=p.ca);
   const lim=/^\d{4}-\d\d-\d\d$/.test(ai.deadline||"")?ai.deadline:today(),q=cdcQual(),abes=["abe_ass","abe_aep","abe_autre"].flatMap(c=>byCat(c));
   const El=(ai.eligibility||[]).filter(e=>e&&e.cond).map(e0=>{const e=Object.assign({},e0);e.status=["ok","no","unknown"].includes(e.status)?e.status:"unknown";
-    if(e.type==="ca"&&+e.ca_min>0){const ys=(e.ca_years||[]).map(Number).filter(y=>y>1990),have=ys.length?ys.filter(y=>byY[y]!=null):Object.keys(byY).map(Number).sort((a,b)=>b-a).slice(0,3),miss=ys.filter(y=>byY[y]==null);
-      let vals=have.map(y=>byY[y]),v=0,lab="المتوسط";
-      if(e.ca_mode==="chaque"){v=vals.length?Math.min(...vals):0;lab="أضعف سنة";}
-      else{if(e.ca_mode==="meilleurs"&&+e.ca_best>0){vals=vals.slice().sort((a,b)=>b-a).slice(0,+e.ca_best);lab="متوسط أفضل "+e.ca_best;}v=vals.reduce((a,b)=>a+b,0)/Math.max(1,vals.length);}
-      e.need="الحد الأدنى: "+money(e.ca_min)+" دج"+(ys.length?" ("+ys.join("، ")+")":"");e.have=lab+" ("+(have.join("، ")||"—")+"): "+money(v)+" دج";e.calc=true;
-      if(!vals.length){e.status="unknown";e.fix="أضف إلى الملف حصائل "+(ys.join("، ")||"السنوات المطلوبة")+" مع رقم الأعمال";}
-      else if(miss.length){e.status=v>=e.ca_min?"unknown":"no";e.fix="حصائل "+miss.join("، ")+" غير موجودة في الملف"+(v>=e.ca_min?" — المتوفر يكفي، أضفها للتأكد":" — ينقص "+money(e.ca_min-v)+" دج");}
-      else{e.status=v>=e.ca_min?"ok":"no";e.fix=v>=e.ca_min?"":"ينقص "+money(e.ca_min-v)+" دج — الحل: تجمع مع مؤسسة أخرى أو حصة أصغر";}}
-    else if(e.type==="qualif"){const qp=S.pieces.qualif,exp=!!(qp&&qp.fin&&qp.fin<lim);e.calc=true;e.need=+e.qcat>0?"الصنف "+e.qcat+" فما فوق":"سارية عند فتح الأظرفة";if(!qp){e.status="no";e.have="غير موجودة في الملف";e.fix="أضف شهادة التأهيل إلى الملف";return e;}e.have="صنفكم: "+q.cat+(q.act?" — "+q.act:"")+(qp&&qp.fin?" · سارية إلى "+fd(qp.fin):"");
-      e.status=q.cat>=(+e.qcat||0)&&!exp?"ok":"no";e.fix=q.cat<(+e.qcat||0)?"الصنف أقل من المطلوب — تجمع مع مؤسسة مصنفة أعلى":exp?"الشهادة منتهية عند فتح الأظرفة — جدّدها":"";}
+    if(e.type==="ca"&&+e.ca_min>0){const ys=(e.ca_years||[]).map(Number).filter(y=>y>1990).sort((x,y)=>x-y),pool=ys.length?ys:Object.keys(byY).map(Number).sort((x,y)=>y-x).slice(0,3),miss=pool.filter(y=>byY[y]==null);
+      const have=pool.filter(y=>byY[y]!=null).sort((x,y)=>byY[y]-byY[x]),min=+e.ca_min;e.calc=true;
+      e.need="الحد الأدنى: "+money(min)+" دج"+(ys.length?" ("+ys.join("، ")+")":"");
+      if(e.ca_mode==="chaque"){const bad=pool.filter(y=>!(byY[y]>=min));e.have=pool.map(y=>y+": "+(byY[y]!=null?money(byY[y]):"غير موجودة")).join(" · ");e.status=bad.length?(bad.every(y=>byY[y]==null)?"unknown":"no"):"ok";e.fix=bad.length?"كل سنة يجب أن تبلغ الحد — ناقصة أو أقل: "+bad.join("، "):"";}
+      else{/* القاسم يحدده الدفتر (عدد السنوات أو أفضل N)، والحصيلة غير الموجودة = 0 */
+        const dv=e.ca_mode==="meilleurs"&&+e.ca_best>0?+e.ca_best:pool.length,use=have.slice(0,dv),sum=use.reduce((a,y)=>a+byY[y],0),v=sum/Math.max(1,dv);
+        let k=0,acc=0;for(const y of use){acc+=byY[y];k++;if(acc/dv>=min)break;}const enough=acc/dv>=min,need=use.slice(0,k);
+        e.have=(e.ca_mode==="meilleurs"?"متوسط أفضل "+dv:"المتوسط")+" = ("+(use.length?use.map(y=>money(byY[y])).join(" + "):"0")+(miss.length&&e.ca_mode!=="meilleurs"?" + 0 × "+miss.length:"")+") ÷ "+dv+" = "+money(v)+" دج";
+        if(enough){e.status="ok";e.fix="";e.tip="✓ يكفي "+(need.length===1?"حصيلة "+need[0]+" وحدها":"حصائل "+need.join(" و"))+" لبلوغ الحد"+(miss.length?" — حصائل "+miss.join("، ")+" غير لازمة للحساب":"");}
+        else if(miss.length&&dv>have.length){const gap=min*dv-sum;e.status="no";e.fix="حصائل "+miss.join("، ")+" غير موجودة في الملف؛ لبلوغ الحد يجب أن يكون مجموعها "+money(gap)+" دج على الأقل — وإلا: تجمع مع مؤسسة أخرى أو حصة أصغر";}
+        else{e.status="no";e.fix="ينقص "+money(min-v)+" دج عن الحد (أي "+money(min*dv-sum)+" دج في المجموع) — الحل: تجمع مع مؤسسة أخرى أو حصة أصغر";}}}
+    else if(e.type==="qualif"){const qp=S.pieces.qualif,exp=!!(qp&&qp.fin&&qp.fin<lim);e.calc=true;e.need=+e.qcat>0?"الدرجة "+e.qcat+" فما فوق":"سارية عند فتح الأظرفة";if(!qp){e.status="no";e.have="غير موجودة في الملف";e.fix="أضف شهادة التأهيل إلى الملف";return e;}e.have="درجتكم: "+q.cat+(q.act?" — "+q.act:"")+(qp&&qp.fin?" · سارية إلى "+fd(qp.fin):"");
+      e.status=q.cat>=(+e.qcat||0)&&!exp?"ok":"no";e.fix=q.cat<(+e.qcat||0)?"الدرجة أقل من المطلوب — تجمع مع مؤسسة مصنفة أعلى":exp?"الشهادة منتهية عند فتح الأظرفة — جدّدها":"";}
     else if(e.type==="refs"&&+e.refs_n>0){const y0=+e.refs_years>0?(+today().slice(0,4))-(+e.refs_years):0,L=abes.filter(p=>(e.refs_kind==="ass"?p.cat==="abe_ass":e.refs_kind==="aep"?p.cat==="abe_aep":true)&&(!y0||(+abeYear(p)||0)>=y0));
       e.calc=true;e.need=e.refs_n+" شهادة"+(e.refs_kind==="ass"?" في التطهير":e.refs_kind==="aep"?" في المياه الصالحة للشرب":"")+(y0?" منذ "+y0:"");e.have="لديكم "+L.length;e.status=L.length>=+e.refs_n?"ok":"no";e.fix=L.length>=+e.refs_n?"":"تنقصكم "+(+e.refs_n-L.length)+" شهادة";}
     else if(e.type==="materiel"&&Array.isArray(e.items)&&e.items.length){
@@ -1044,7 +1047,7 @@ function cdcSmart(r,name){const ai=r.ai,E=cdcEval(ai);
    ${ai.summary?`<p style="margin:8px 0 0">${esc(ai.summary)}</p>`:""}
    <div class="chips" style="margin-top:10px"><button class="b p" onclick="cdcPrepare()">📋 تحضير الملف لهذه المناقصة</button><button class="b" onclick="cdcRedo()">🔄 إعادة التحليل</button></div></div>
    ${El.length?`<div class="sec">① شروط الأهلية — مقارنة مع ملفك</div><div class="card">${El.map(e=>`<div class="cdcr"><div class="cdch"><b>${esc(e.cond)}${e.lot?` <span class="mu">(الحصة ${esc(e.lot)})</span>`:""}</b>${stI(e.status)}</div>
-     ${e.need?`<div class="mu">المطلوب: ${esc(e.need.replace(/^الحد الأدنى: /,""))}</div>`:""}${e.have?`<div>لديك: ${esc(e.have)}${e.calc?' <span class="mu">(محسوب من ملفك)</span>':""}</div>`:""}${e.fix&&e.status!=="ok"?`<div class="cdcf">← ${esc(e.fix)}</div>`:""}${e.src?`<div class="cdcq">«${esc(e.src)}»</div>`:""}</div>`).join("")}</div>`:""}
+     ${e.need?`<div class="mu">المطلوب: ${esc(e.need.replace(/^الحد الأدنى: /,""))}</div>`:""}${e.have?`<div>لديك: ${esc(e.have)}${e.calc?' <span class="mu">(محسوب من ملفك)</span>':""}</div>`:""}${e.tip?`<div class="cdcf ok">${esc(e.tip)}</div>`:""}${e.fix&&e.status!=="ok"?`<div class="cdcf">← ${esc(e.fix)}</div>`:""}${e.src?`<div class="cdcq">«${esc(e.src)}»</div>`:""}</div>`).join("")}</div>`:""}
    ${E.C.length?`<div class="sec">② سلم التنقيط — نقطتك</div><div class="card">${E.C.map(c=>`<div class="cdcr"><div class="cdch"><b>${esc(c.name)}</b><span class="cdcp ${c.max&&c.pts>=c.max?"ok":c.pts?"":"er"}">${n2(c.pts)} / ${n2(c.max)}</span></div>
      ${c.rule?`<div class="mu">${esc(c.rule)}</div>`:""}${c.why?`<div>${esc(c.why)}</div>`:""}${c.gain&&c.pts<c.max?`<div class="cdcf">↑ ${esc(c.gain)}</div>`:""}</div>`).join("")}
      <div class="cdcr"><div class="cdch"><b>المجموع</b><b>${n2(E.tot)} / ${n2(E.maxT)}</b></div></div></div>`:`<div class="sec">② سلم التنقيط</div><div class="card mu">لم يُعثر على سلم تنقيط في النص المقروء (قد يكون في صفحة لم تُرسل).</div>`}
@@ -1095,9 +1098,9 @@ function vSet(){const u=usage(),bs=S.settings.bases||[];
    <div class="grid2"><input type="text" id="nbUrl" placeholder="https://xxx-default-rtdb.europe-west1.firebasedatabase.app"><input type="text" id="nbKey" placeholder="AIza… (Web API Key)"></div>
    <button class="b" style="margin-top:6px" onclick="addBase()">＋ إضافة قاعدة</button></div>
    <div class="sec">الختم والإمضاء (للقائمة الاسمية وشهادات العمل وقائمة العتاد)</div><div class="card">${stampSrc()?`<img src="${stampSrc()}" style="max-height:110px;max-width:240px;background:#fff;border:1px solid #ddd;border-radius:8px">`:'<div class="warnbox">لا يوجد ختم بعد — أرسل صورة الختم والإمضاء (على ورقة بيضاء).</div>'}<br><label class="b" style="display:inline-block;margin-top:6px">📷 صورة الختم والإمضاء<input type="file" accept="image/*" data-noscan style="display:none" onchange="setStamp(this.files[0])"></label>${S.settings.stamp?`<button class="b" onclick="saveSet('stamp',null).then(vSet)">حذف</button>`:""}</div>
-   <div class="sec">شهادة التأهيل والتصنيف (لتحليل دفاتر الشروط)</div><div class="card"><label class="chk">الصنف: <select style="width:auto" onchange="saveSet('qual',Object.assign({},S.settings.qual||{},{cat:+this.value}))">${[1,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}" ${cdcQual().cat===n?"selected":""}>${n}</option>`).join("")}</select></label>
-   <label class="chk">النشاط: <input type="text" style="flex:1" placeholder="مثال: الري نشاط رئيسي، أشغال عمومية نشاط ثانوي" value="${esc(cdcQual().act)}" onchange="saveSet('qual',Object.assign({},S.settings.qual||{},{act:this.value.trim()}))"></label>
-   <p class="mu">يُستعمل لمقارنة الصنف المطلوب في كل دفتر شروط بصنفكم.</p></div>
+   <div class="sec">شهادة التأهيل والتصنيف (لتحليل دفاتر الشروط)</div><div class="card"><label class="chk">الدرجة: <select style="width:auto" onchange="saveSet('qual',Object.assign({},S.settings.qual||{},{cat:+this.value}))">${[1,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}" ${cdcQual().cat===n?"selected":""}>${n}</option>`).join("")}</select></label>
+   <label class="chk">النشاط: <input type="text" style="flex:1" placeholder="الري (نشاط رئيسي)" value="${esc(cdcQual().act)}" onchange="saveSet('qual',Object.assign({},S.settings.qual||{},{act:this.value.trim()}))"></label>
+   <p class="mu">يُستعمل لمقارنة الدرجة المطلوبة في كل دفتر شروط بصنفكم.</p></div>
    <div class="sec">الطباعة</div><div class="card"><label class="chk">طابعتي: <select style="width:auto" onchange="saveSet('printer',this.value)">${[["duplex","تطبع وجهين تلقائياً"],["manual","وجه واحد — أقلب الأوراق يدوياً"],["simplex","وجه واحد فقط"]].map(([v,t])=>`<option value="${v}" ${(S.settings.printer||"duplex")===v?"selected":""}>${t}</option>`).join("")}</select></label>
    <label class="chk">شهادة العمل: <select style="width:auto" onchange="saveSet('attMode',this.value)"><option value="gen" ${S.settings.attMode!=="files"?"selected":""}>يُنشئها البرنامج بالختم (من egtph-rh)</option><option value="files" ${S.settings.attMode==="files"?"selected":""}>الملفات المحفوظة في egtph-rh</option></select></label>
    <label class="chk"><input type="checkbox" ${S.settings.smallEq!==false?"checked":""} onchange="saveSet('smallEq',this.checked)"> إدراج العتاد الصغير في قائمة العتاد</label>
