@@ -984,6 +984,7 @@ ${cdcProfile()}
 تاريخ اليوم: ${today()}
 
 المطلوب بالترتيب:
+تنبيه رقم الأعمال: القاعدة الأصلية = متوسط آخر ثلاث سنوات (القسمة على 3). لا تضع في ca_years إلا السنوات المكتوبة صراحة في الدفتر؛ إن لم تُذكر سنوات فاترك ca_years فارغة. إن طلب الدفتر «أفضل N حصائل» فضع ca_mode=meilleurs و ca_best=N.
 1) شروط الأهلية والحد الأدنى (القدرات المهنية والمالية والبشرية والمادية، والوثائق الإقصائية): كل شرط على حدة، مقارناً بمعطيات المؤسسة. status = ok إن كان متوفراً، no إن لم يكن، unknown إن كانت المعطيات لا تكفي. إن كان الشرط خاصاً بحصة فاذكرها في lot.
 2) سلم التنقيط: كل معيار ونقطته القصوى وطريقة حسابه، ثم احسب نقطة المؤسسة فيه من معطياتها (pts) مع التعليل (why) وكيف تزيد نقاطها (gain). استخرج العتبة الدنيا للتأهيل التقني (threshold) إن وُجدت.
 3) الفخاخ: كل ما قد يؤدي لرفض العرض أو خسارة نقاط دون انتباه، مثل: منع الشطب أو الكشط أو استعمال المصحح، منع استعمال نفس الوسائل أو نفس الإطارات في عدة حصص أو صفقات جارية، وثائق يجب أن تكون سارية عند فتح الأظرفة، وثائق حديثة (أقل من 3 أشهر)، المصادقة على النسخ، الختم والتوقيع والتأشير في كل صفحة، فصل الأظرفة وما يكتب عليها، عدم ذكر السعر في العرض التقني، حصة واحدة فقط، شروط التجمع والمناولة. اذكر فقط ما هو موجود فعلاً في النص، مع نصيحة عملية قصيرة.
@@ -1005,7 +1006,7 @@ const EQN={pelle:"حفارة (pelle)",retro:"آلة ذات مجرفتين (rétr
 function cdcEval(ai){const byY={};byCat("bilan").filter(p=>p.ca&&p.year).forEach(p=>byY[+p.year]=p.ca);
   const lim=/^\d{4}-\d\d-\d\d$/.test(ai.deadline||"")?ai.deadline:today(),q=cdcQual(),abes=["abe_ass","abe_aep","abe_autre"].flatMap(c=>byCat(c));
   const El=(ai.eligibility||[]).filter(e=>e&&e.cond).map(e0=>{const e=Object.assign({},e0);e.status=["ok","no","unknown"].includes(e.status)?e.status:"unknown";
-    if(e.type==="ca"&&+e.ca_min>0){const ys=(e.ca_years||[]).map(Number).filter(y=>y>1990).sort((x,y)=>x-y),pool=ys.length?ys:Object.keys(byY).map(Number).sort((x,y)=>y-x).slice(0,3),miss=pool.filter(y=>byY[y]==null);
+    if(e.type==="ca"&&+e.ca_min>0){const ys=(e.ca_years||[]).map(Number).filter(y=>y>1990).sort((x,y)=>x-y),Y0=+String(lim).slice(0,4),pool=ys.length?ys:[Y0-1,Y0-2,Y0-3],miss=pool.filter(y=>byY[y]==null);
       const have=pool.filter(y=>byY[y]!=null).sort((x,y)=>byY[y]-byY[x]),min=+e.ca_min;e.calc=true;
       e.need="الحد الأدنى: "+money(min)+" دج"+(ys.length?" ("+ys.join("، ")+")":"");
       if(e.ca_mode==="chaque"){const bad=pool.filter(y=>!(byY[y]>=min));e.have=pool.map(y=>y+": "+(byY[y]!=null?money(byY[y]):"غير موجودة")).join(" · ");e.status=bad.length?(bad.every(y=>byY[y]==null)?"unknown":"no"):"ok";e.fix=bad.length?"كل سنة يجب أن تبلغ الحد — ناقصة أو أقل: "+bad.join("، "):"";}
