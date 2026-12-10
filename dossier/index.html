@@ -984,7 +984,7 @@ ${cdcProfile()}
 تاريخ اليوم: ${today()}
 
 المطلوب بالترتيب:
-تنبيه رقم الأعمال: القاعدة الأصلية = متوسط آخر ثلاث سنوات (القسمة على 3). لا تضع في ca_years إلا السنوات المكتوبة صراحة في الدفتر؛ إن لم تُذكر سنوات فاترك ca_years فارغة. إن طلب الدفتر «أفضل N حصائل» فضع ca_mode=meilleurs و ca_best=N.
+تنبيه رقم الأعمال: القاعدة = متوسط أفضل ثلاث حصائل مقسوماً على 3؛ السنوات المذكورة في الدفتر مجال فقط. ضع في ca_years السنوات المكتوبة صراحة في الدفتر، وإن لم تُذكر فاتركها فارغة. إن حدّد الدفتر عدداً آخر («أفضل N حصائل») فضع ca_mode=meilleurs و ca_best=N.
 1) شروط الأهلية والحد الأدنى (القدرات المهنية والمالية والبشرية والمادية، والوثائق الإقصائية): كل شرط على حدة، مقارناً بمعطيات المؤسسة. status = ok إن كان متوفراً، no إن لم يكن، unknown إن كانت المعطيات لا تكفي. إن كان الشرط خاصاً بحصة فاذكرها في lot.
 2) سلم التنقيط: كل معيار ونقطته القصوى وطريقة حسابه، ثم احسب نقطة المؤسسة فيه من معطياتها (pts) مع التعليل (why) وكيف تزيد نقاطها (gain). استخرج العتبة الدنيا للتأهيل التقني (threshold) إن وُجدت.
 3) الفخاخ: كل ما قد يؤدي لرفض العرض أو خسارة نقاط دون انتباه، مثل: منع الشطب أو الكشط أو استعمال المصحح، منع استعمال نفس الوسائل أو نفس الإطارات في عدة حصص أو صفقات جارية، وثائق يجب أن تكون سارية عند فتح الأظرفة، وثائق حديثة (أقل من 3 أشهر)، المصادقة على النسخ، الختم والتوقيع والتأشير في كل صفحة، فصل الأظرفة وما يكتب عليها، عدم ذكر السعر في العرض التقني، حصة واحدة فقط، شروط التجمع والمناولة. اذكر فقط ما هو موجود فعلاً في النص، مع نصيحة عملية قصيرة.
@@ -1011,11 +1011,11 @@ function cdcEval(ai){const byY={};byCat("bilan").filter(p=>p.ca&&p.year).forEach
       e.need="الحد الأدنى: "+money(min)+" دج"+(ys.length?" ("+ys.join("، ")+")":"");
       if(e.ca_mode==="chaque"){const bad=pool.filter(y=>!(byY[y]>=min));e.have=pool.map(y=>y+": "+(byY[y]!=null?money(byY[y]):"غير موجودة")).join(" · ");e.status=bad.length?(bad.every(y=>byY[y]==null)?"unknown":"no"):"ok";e.fix=bad.length?"كل سنة يجب أن تبلغ الحد — ناقصة أو أقل: "+bad.join("، "):"";}
       else{/* القاسم يحدده الدفتر (عدد السنوات أو أفضل N)، والحصيلة غير الموجودة = 0 */
-        const dv=e.ca_mode==="meilleurs"&&+e.ca_best>0?+e.ca_best:pool.length,use=have.slice(0,dv),sum=use.reduce((a,y)=>a+byY[y],0),v=sum/Math.max(1,dv);
-        let k=0,acc=0;for(const y of use){acc+=byY[y];k++;if(acc/dv>=min)break;}const enough=acc/dv>=min,need=use.slice(0,k);
-        e.have=(e.ca_mode==="meilleurs"?"متوسط أفضل "+dv:"المتوسط")+" = ("+(use.length?use.map(y=>money(byY[y])).join(" + "):"0")+(miss.length&&e.ca_mode!=="meilleurs"?" + 0 × "+miss.length:"")+") ÷ "+dv+" = "+money(v)+" دج";
+        const dv=e.ca_mode==="meilleurs"&&+e.ca_best>0?+e.ca_best:3,use=have.slice(0,dv),sum=use.reduce((a,y)=>a+byY[y],0),v=sum/Math.max(1,dv);
+        e.useYears=use.slice().sort((a,b)=>b-a);let k=0,acc=0;for(const y of use){acc+=byY[y];k++;if(acc/dv>=min)break;}const enough=acc/dv>=min,need=use.slice(0,k);
+        e.have="متوسط أفضل "+dv+(pool.length>dv?" من "+Math.min(...pool)+"–"+Math.max(...pool):"")+" = ("+(use.length?use.map(y=>money(byY[y])).join(" + "):"0")+(use.length<dv?" + 0 × "+(dv-use.length):"")+") ÷ "+dv+" = "+money(v)+" دج";
         if(enough){e.status="ok";e.fix="";e.tip="✓ يكفي "+(need.length===1?"حصيلة "+need[0]+" وحدها":"حصائل "+need.join(" و"))+" لبلوغ الحد"+(miss.length?" — حصائل "+miss.join("، ")+" غير لازمة للحساب":"");}
-        else if(miss.length&&dv>have.length){const gap=min*dv-sum;e.status="no";e.fix="حصائل "+miss.join("، ")+" غير موجودة في الملف؛ لبلوغ الحد يجب أن يكون مجموعها "+money(gap)+" دج على الأقل — وإلا: تجمع مع مؤسسة أخرى أو حصة أصغر";}
+        else if(miss.length){/* حصيلة واحدة ناقصة تأخذ مكان أضعف حصيلة من الثلاث */const one=min*dv-use.slice(0,dv-1).reduce((a,y)=>a+byY[y],0);e.status="no";e.fix="حصائل "+miss.join("، ")+" غير موجودة في الملف؛ يكفي أن تبلغ حصيلة واحدة منها "+money(one)+" دج"+(miss.length>1&&use.length>=dv-1?" (أو حصيلتان مجموعهما "+money(min*dv-use.slice(0,Math.max(0,dv-2)).reduce((a,y)=>a+byY[y],0))+" دج)":"")+" — وإلا: تجمع مع مؤسسة أخرى أو حصة أصغر";}
         else{e.status="no";e.fix="ينقص "+money(min-v)+" دج عن الحد (أي "+money(min*dv-sum)+" دج في المجموع) — الحل: تجمع مع مؤسسة أخرى أو حصة أصغر";}}}
     else if(e.type==="qualif"){const qp=S.pieces.qualif,exp=!!(qp&&qp.fin&&qp.fin<lim);e.calc=true;e.need=+e.qcat>0?"الدرجة "+e.qcat+" فما فوق":"سارية عند فتح الأظرفة";if(!qp){e.status="no";e.have="غير موجودة في الملف";e.fix="أضف شهادة التأهيل إلى الملف";return e;}e.have="درجتكم: "+q.cat+(q.act?" — "+q.act:"")+(qp&&qp.fin?" · سارية إلى "+fd(qp.fin):"");
       e.status=q.cat>=(+e.qcat||0)&&!exp?"ok":"no";e.fix=q.cat<(+e.qcat||0)?"الدرجة أقل من المطلوب — تجمع مع مؤسسة مصنفة أعلى":exp?"الشهادة منتهية عند فتح الأظرفة — جدّدها":"";}
@@ -1066,7 +1066,7 @@ async function cdcSmartRun(text){let t0=Date.now();const tm=setInterval(()=>prog
   try{CDCR.r.ai=await cdcAI(text);delete CDCR.r.aiErr;cdcMerge(CDCR.r);}catch(e){CDCR.r.aiErr=e.message||String(e);}finally{clearInterval(tm);prog(false);}
   if(CDCR.id&&!viewer()){try{await fput(DOSSIER,D+"/cdc/"+CDCR.id+"/ai",CDCR.r.ai||null);}catch(e){}}}
 function cdcPrepare(){if(!CDCR)return;const r=CDCR.r;SUB=defaultOpts();SUB.name=(r.objet||CDCR.name).slice(0,120);SUB.limit=r.deadline||"";
-  if(r.years){const ys=byCat("bilan").map(p=>p.year).sort((a,b)=>b-a);SUB.years=ys.slice(0,r.years);}
+  if(r.years){const ys=byCat("bilan").map(p=>p.year).sort((a,b)=>b-a);SUB.years=ys.slice(0,r.years);}if(r.ai){try{const ca=cdcEval(r.ai).El.find(e=>e.type==="ca"&&(e.useYears||[]).length);if(ca)SUB.years=ca.useYears.slice();}catch(e){}}
   if(r.sameKind&&(r.ass!==r.aep)){["abe_ass","abe_aep","abe_autre"].flatMap(c=>byCat(c)).forEach(p=>SUB.abe[p.id]=(r.ass?p.cat==="abe_ass":p.cat==="abe_aep"));}
   SUB.cdcR=r;if(r.refsMin){const all=["abe_ass","abe_aep","abe_autre"].flatMap(c=>byCat(c)).sort((a,b)=>relevance(b,r)-relevance(a,r));let n=all.filter(p=>abeOn(SUB,p)).length;for(const p of all){if(n>=r.refsMin)break;if(!abeOn(SUB,p)){SUB.abe[p.id]=true;n++;}}}
   SUB.cdcNote="مُعدّ انطلاقاً من تحليل «"+esc(CDCR.name)+"» (⭐ = مشاريع مماثلة لموضوع المناقصة)"+(r.deadline?" — آخر أجل "+fd(r.deadline):"")+(r.excl.length?" — "+r.excl.length+" شرط إقصاء، راجعها":"");
