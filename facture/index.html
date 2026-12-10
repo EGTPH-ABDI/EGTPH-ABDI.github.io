@@ -1985,6 +1985,49 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
     });
     return {q,first,last};
   }
+  // فواتير التسيير (سجلات من نوع «فاتورة») → وثائق FACTURE هنا تلقائياً:
+  // التسيير ينقل المعطيات فقط (العميل، البنود، الكمية، السعر، TVA، الوجهة)، وهذا البرنامج يصنع الوثيقة بنموذجه.
+  // الرقم والنوع وطريقة الدفع تبقى كما يغيّرها المستعمل هنا؛ البنود تتبع التسيير. المبالغ المسلَّمة (kind=cash) ليست فاتورة.
+  function syncGestionInvoices(g){
+    const cl={};arr(g.clients).forEach(c=>{if(c)cl[c.id]=c.name;});
+    const del=(typeof FACTDEL!=='undefined'&&Array.isArray(FACTDEL))?FACTDEL:[];
+    const ents=arr(g.entries);let n=0;
+    db.documents=db.documents||[];
+    arr(g.records).forEach(rec=>{
+      if(!rec||rec.deleted||rec._deleted||rec.type!=='invoice')return;
+      const inf=rec.invoiceInfo||{};if(inf.kind==='cash')return;
+      const es=ents.filter(e=>e&&e.recordId===rec.id&&e.type==='invoice'&&!e.deleted&&!e._deleted).sort((a,b)=>(parseFloat(a.order)||0)-(parseFloat(b.order)||0));
+      if(!es.length)return;
+      const items=es.map(e=>({desig:String(e.designation||''),qty:String(parseFloat(e.qty)||0),unit:String(e.unit||'U'),pu:e.priceStatus==='pending'?'0':String(parseFloat(e.unitPrice)||0),avancement:100}));
+      const tva=String((parseFloat(inf.tvaRate)||0)/100);
+      const date=inf.date||rec.startDate||new Date().toISOString().slice(0,10);
+      const notes=inf.dest?('Destination : '+inf.dest):'';
+      const id='doc_g_'+rec.id;
+      let d=db.documents.find(x=>x&&((x.gLink&&x.gLink.inv&&x.gLink.rec===rec.id)||x.id===id));
+      if(!d){
+        if(del.indexOf(id)>=0)return; // حذفها المستعمل هنا: لا تُعاد
+        d={id,type:'FACTURE',num:nextNumG('FACTURE'),date,clientName:String(cl[rec.clientId]||'').trim(),refInt:String(rec.name||''),
+          payMode:'ESPÈCES',payRef:'',bank:'',payDate:'',tvaRate:tva,garantieRate:'0',notes,items,deductions:[],
+          gLink:{rec:rec.id,inv:true},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+        try{d.totals=calcTotals({items:d.items,deductions:d.deductions,tvaRate:d.tvaRate,garantieRate:d.garantieRate});}catch(e){}
+        d._mod=nextMod();db.documents.push(d);n++;
+        return;
+      }
+      const sig=JSON.stringify([items,tva,date,notes,cl[rec.clientId]||'']);
+      if(d.gLink&&d.gLink.sig===sig)return;
+      d.items=items;d.tvaRate=tva;d.date=date;if(notes)d.notes=notes;d.clientName=String(cl[rec.clientId]||d.clientName||'').trim();
+      d.gLink=Object.assign({},d.gLink||{},{rec:rec.id,inv:true,sig});
+      try{d.totals=calcTotals({items:d.items,deductions:d.deductions||[],tvaRate:d.tvaRate,garantieRate:d.garantieRate});}catch(e){}
+      d.updatedAt=new Date().toISOString();d._mod=nextMod();n++;
+    });
+    if(n){try{relinkFactClients();}catch(e){}}
+    return n;
+  }
+  function nextNumG(type){
+    const y=new Date().getFullYear();let mx=0;
+    (db.documents||[]).forEach(d=>{const m=String(d&&d.num||'').match(/^(\d+)\/(\d{4})$/);if(m&&+m[2]===y)mx=Math.max(mx,+m[1]);});
+    return (mx+1)+'/'+y;
+  }
   window.egLoadGestion=loadG;
   window.egRefreshGestionLinks=async function(manual){
     try{
@@ -2018,7 +2061,8 @@ window.addEventListener('online',function(){ if(!PDF_ONLY_MODE){try{startCloudSt
         nd._mod=nextMod();db.documents.push(nd);try{relinkFactClients();}catch(e){}
         n++;toast('🆕 أُنشئت '+nd.num+' للمرحلة الجديدة — المعامرية','success',5000);
       });
-      const docs=(db.documents||[]).filter(d=>d&&d.gLink&&d.gLink.rec);
+      try{n+=syncGestionInvoices(g);}catch(e){}
+      const docs=(db.documents||[]).filter(d=>d&&d.gLink&&d.gLink.rec&&!d.gLink.inv);
       if(!docs.length){if(n)saveDB();return;}
       docs.forEach(d=>{
         const rg=rangeOf(g,d.gLink);if(!rg)return;
