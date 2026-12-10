@@ -973,9 +973,9 @@ function jsonLoose(s){s=String(s||"").replace(/```(?:json)?/g,"").trim();const i
   return null;}
 async function cdcAI(text){const A=window.EGTPHOcr&&await EGTPHOcr.aiLib();if(!A||!A.ready())throw new Error("الذكاء الاصطناعي غير متاح — تحقق من الإنترنت أو سجّل الدخول من جديد");
   const sys="أنت خبير جزائري في الصفقات العمومية (القانون 23-12 ونصوصه التطبيقية) تحلل دفاتر الشروط لصالح مؤسسة أشغال عمومية وري. تعتمد فقط على نص الدفتر ومعطيات المؤسسة المعطاة، ولا تخترع أي رقم أو شرط أو نقطة غير موجودة. تجيب بـ JSON صالح فقط، بنصوص عربية قصيرة ودقيقة.";
-  const ask=async n=>A.ask(`نص دفتر الشروط (مقروء آلياً، قد يحتوي أخطاء قراءة):
+  const ask=async(src,n)=>A.ask(`نص دفتر الشروط (مقروء آلياً، قد يحتوي أخطاء قراءة):
 """
-${cdcFocus(text,n)}
+${cdcFocus(src,n)}
 """
 
 معطيات المؤسسة الحقيقية من ملفها:
@@ -985,25 +985,34 @@ ${cdcProfile()}
 
 المطلوب بالترتيب:
 تنبيه رقم الأعمال: القاعدة = متوسط أفضل ثلاث حصائل مقسوماً على 3؛ السنوات المذكورة في الدفتر مجال فقط. ضع في ca_years السنوات المكتوبة صراحة في الدفتر، وإن لم تُذكر فاتركها فارغة. إن حدّد الدفتر عدداً آخر («أفضل N حصائل») فضع ca_mode=meilleurs و ca_best=N.
-1) شروط الأهلية والحد الأدنى (القدرات المهنية والمالية والبشرية والمادية، والوثائق الإقصائية): كل شرط على حدة، مقارناً بمعطيات المؤسسة. status = ok إن كان متوفراً، no إن لم يكن، unknown إن كانت المعطيات لا تكفي. إن كان الشرط خاصاً بحصة فاذكرها في lot.
-2) سلم التنقيط: كل معيار ونقطته القصوى وطريقة حسابه، ثم احسب نقطة المؤسسة فيه من معطياتها (pts) مع التعليل (why) وكيف تزيد نقاطها (gain). استخرج العتبة الدنيا للتأهيل التقني (threshold) إن وُجدت.
+1) شروط الأهلية والحد الأدنى (للإطارات المطلوبة املأ staff، وللعتاد items؛ والقدرات المهنية والمالية والبشرية والمادية، والوثائق الإقصائية): كل شرط على حدة، مقارناً بمعطيات المؤسسة. status = ok إن كان متوفراً، no إن لم يكن، unknown إن كانت المعطيات لا تكفي. إن كان الشرط خاصاً بحصة فاذكرها في lot.
+2) سلم التنقيط: كل معيار ونقطته القصوى وطريقة حسابه (إن كان «نقاط لكل وحدة» فضع per = النقاط لكل وحدة و unit = نوع الوحدة، و years إن حُددت مدة للمراجع، و exp لسنوات الخبرة، و kind لنوع الآلة أو التخصص)، ثم احسب نقطة المؤسسة فيه من معطياتها (pts) مع التعليل (why) وكيف تزيد نقاطها (gain). استخرج العتبة الدنيا للتأهيل التقني (threshold) إن وُجدت.
 3) الفخاخ: كل ما قد يؤدي لرفض العرض أو خسارة نقاط دون انتباه، مثل: منع الشطب أو الكشط أو استعمال المصحح، منع استعمال نفس الوسائل أو نفس الإطارات في عدة حصص أو صفقات جارية، وثائق يجب أن تكون سارية عند فتح الأظرفة، وثائق حديثة (أقل من 3 أشهر)، المصادقة على النسخ، الختم والتوقيع والتأشير في كل صفحة، فصل الأظرفة وما يكتب عليها، عدم ذكر السعر في العرض التقني، حصة واحدة فقط، شروط التجمع والمناولة. اذكر فقط ما هو موجود فعلاً في النص، مع نصيحة عملية قصيرة.
 4) الحكم: هل تستطيع المؤسسة المشاركة، وإن لم تنجح فلماذا وكم ينقصها.
 
 أعد JSON بهذا الشكل فقط (الأرقام دون فواصل آلاف):
 {"objet":"","owner":"","deadline":"YYYY-MM-DD أو فارغ","delay":"","lots":[{"n":"","objet":""}],
-"eligibility":[{"cond":"الشرط باختصار","src":"اقتباس قصير من الدفتر","type":"ca|qualif|refs|materiel|personnel|doc|autre","lot":"","ca_min":0,"ca_years":[],"ca_mode":"moyenne|meilleurs|chaque","ca_best":0,"qcat":0,"refs_n":0,"refs_kind":"ass|aep|all","refs_years":0,"items":[{"kind":"pelle|retro|chargeur|camion|niveleuse|compacteur|bulldozer|citerne|grue|autre","n":1,"spec":""}],"status":"ok|no|unknown","have":"ما لدى المؤسسة","fix":"ما يجب فعله"}],
-"scoring":{"threshold":0,"total":0,"criteria":[{"name":"","max":0,"rule":"طريقة التنقيط","type":"ca|refs|materiel|personnel|delai|qualif|memoire|prix|autre","pts":0,"why":"","gain":""}]},
+"eligibility":[{"cond":"الشرط باختصار","src":"اقتباس قصير من الدفتر","type":"ca|qualif|refs|materiel|personnel|doc|autre","lot":"","ca_min":0,"ca_years":[],"ca_mode":"moyenne|meilleurs|chaque","ca_best":0,"qcat":0,"refs_n":0,"refs_kind":"ass|aep|all","refs_years":0,"items":[{"kind":"pelle|retro|chargeur|camion|niveleuse|compacteur|bulldozer|citerne|grue|autre","n":1,"spec":""}],"staff":[{"kind":"ingenieur|licence|ts|technicien|chef_chantier|conducteur|effectif","n":1,"spec":"hydraulique|génie civil|topographie|","exp":0}],"status":"ok|no|unknown","have":"ما لدى المؤسسة","fix":"ما يجب فعله"}],
+"scoring":{"threshold":0,"total":0,"criteria":[{"name":"","max":0,"rule":"طريقة التنقيط","type":"ca|refs|materiel|personnel|delai|qualif|memoire|prix|autre","per":0,"unit":"refs|refs_ass|refs_aep|engin|camion|materiel|ingenieur|licence|ts|technicien|chef_chantier|conducteur|effectif|","kind":"","years":0,"exp":0,"pts":0,"why":"","gain":""}]},
 "traps":[{"t":"عنوان قصير","ar":"الشرح والنصيحة","src":"اقتباس قصير","lvl":"high|mid"}],
 "docs":["كل وثيقة مطلوبة"],
 "verdict":"ok|no|cond","summary":"خلاصة في جملتين أو ثلاث"}`,{system:sys,json:true,max:8000,timeout:170000});
-  let r;try{r=await ask(16000);}catch(e){r=await ask(7000);}   /* نص طويل جداً للنموذج: إعادة بنص أقصر */
-  const d=(r&&r.data&&typeof r.data==="object")?r.data:jsonLoose(r&&r.text);
-  if(!d||typeof d!=="object"||!(d.eligibility||d.scoring||d.traps))throw new Error("رد غير مفهوم من الذكاء الاصطناعي");
-  d.provider=r.provider||"";d.t=Date.now();return d;}
+  const one=async t=>{let r;try{r=await ask(t,16000);}catch(e){r=await ask(t,7000);}const d=(r&&r.data&&typeof r.data==="object")?r.data:jsonLoose(r&&r.text);
+    if(!d||typeof d!=="object"||!(d.eligibility||d.scoring||d.traps))throw new Error("رد غير مفهوم من الذكاء الاصطناعي");d.provider=r.provider||"";return d;};
+  const chunks=cdcChunks(text,15000);if(chunks.length===1){const d=await one(chunks[0]);d.t=Date.now();return d;}
+  const res=new Array(chunks.length);let done=0;await cdcPool(chunks,3,async(c,i)=>{try{res[i]=await one(c);}catch(e){res[i]=null;}done++;CDC_PROG=done/chunks.length;});
+  const ok=res.filter(Boolean);if(!ok.length)throw new Error("تعذّر تحليل أجزاء الدفتر");const d=cdcMergeAI(ok);d.parts=chunks.length;d.t=Date.now();return d;}
+let CDC_PROG=0;
+function cdcChunks(text,size){const t=String(text||"").replace(/\r/g,"").replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim();if(t.length<=size)return [t];
+  const P=t.split("\n"),out=[];let cur="";for(const p of P){if(cur.length+p.length+1>size&&cur){out.push(cur);cur=cur.slice(-600);}cur+=(cur?"\n":"")+p;}if(cur.trim())out.push(cur);return out.slice(0,12);}
+function cdcMergeAI(L){const first=k=>{for(const d of L)if(d[k]&&String(d[k]).trim())return d[k];return "";};const seen=new Set(),uniq=(arr,key)=>arr.filter(x=>{if(!x)return false;const k=nrmT(key(x)).slice(0,60);if(!k||seen.has(k))return false;seen.add(k);return true;});
+  const sc=L.map(d=>d.scoring||{}).sort((a,b)=>((b.criteria||[]).length)-((a.criteria||[]).length));const crit=[];sc.forEach(s=>(s.criteria||[]).forEach(c=>{if(c&&c.name&&!crit.some(x=>nrmT(x.name)===nrmT(c.name)))crit.push(c);}));
+  return {objet:first("objet"),owner:first("owner"),deadline:first("deadline"),delay:first("delay"),lots:(L.find(d=>(d.lots||[]).length)||{}).lots||[],
+    eligibility:uniq(L.flatMap(d=>d.eligibility||[]),e=>e.cond),scoring:{threshold:Math.max(0,...sc.map(s=>+s.threshold||0)),total:Math.max(0,...sc.map(s=>+s.total||0)),criteria:crit},
+    traps:uniq(L.flatMap(d=>d.traps||[]),t=>t.t||t.ar),docs:[...new Set(L.flatMap(d=>d.docs||[]))],summary:"",provider:L[0].provider};}
 const EQK={pelle:/pelle|excavat|حفار|مجرف|بوكلان|poclain|hyundai r|komatsu pc|cat 3[0-9]{2}/i,retro:/r[ée]tro|backhoe|tracto|jcb|ريترو|ذات المجرفتين/i,chargeur:/chargeu|loader|محمل|شرجور|clw/i,camion:/camion|benne|tipper|dump|شاحن|semi|tracteur/i,niveleuse:/nivel|grader|ممهد/i,compacteur:/compact|rouleau|roller|مدحل|مرصاص/i,bulldozer:/bull|dozer|بلدوزر/i,citerne:/citerne|صهريج/i,grue:/grue|crane|رافعة/i};
 const EQN={pelle:"حفارة (pelle)",retro:"آلة ذات مجرفتين (rétro)",chargeur:"محمل (chargeur)",camion:"شاحنة",niveleuse:"ممهدة",compacteur:"مدحلة",bulldozer:"جرافة (bulldozer)",citerne:"صهريج",grue:"رافعة"};
-function cdcEval(ai){const byY={};byCat("bilan").filter(p=>p.ca&&p.year).forEach(p=>byY[+p.year]=p.ca);
+function cdcEval(ai,TN){const byY={};byCat("bilan").filter(p=>p.ca&&p.year).forEach(p=>byY[+p.year]=p.ca);
   const lim=/^\d{4}-\d\d-\d\d$/.test(ai.deadline||"")?ai.deadline:today(),q=cdcQual(),abes=["abe_ass","abe_aep","abe_autre"].flatMap(c=>byCat(c));
   const El=(ai.eligibility||[]).filter(e=>e&&e.cond).map(e0=>{const e=Object.assign({},e0);e.status=["ok","no","unknown"].includes(e.status)?e.status:"unknown";
     if(e.type==="ca"&&+e.ca_min>0){const ys=(e.ca_years||[]).map(Number).filter(y=>y>1990).sort((x,y)=>x-y),Y0=+String(lim).slice(0,4),pool=ys.length?ys:[Y0-1,Y0-2,Y0-3],miss=pool.filter(y=>byY[y]==null);
@@ -1027,33 +1036,80 @@ function cdcEval(ai){const byY={};byCat("bilan").filter(p=>p.ca&&p.year).forEach
       if(res.every(Boolean)){const bad=res.filter(x=>x.n<x.want),expd=res.filter(x=>x.n>=x.want&&x.ok<x.want);e.calc=true;
         e.need=res.map(x=>x.want+" "+EQN[x.it.kind]+(x.it.spec?" ("+x.it.spec+")":"")).join("، ");e.have=res.map(x=>EQN[x.it.kind]+": "+x.n+(x.ok<x.n?" (بتأمين ساري: "+x.ok+")":"")).join("، ");
         e.status=bad.length?"no":expd.length?"unknown":"ok";e.fix=bad.length?"ينقص: "+bad.map(x=>(x.want-x.n)+" "+EQN[x.it.kind]).join("، ")+" — كراء بعقد موثق أو اقتناء":expd.length?"جدّد تأمين: "+expd.map(x=>EQN[x.it.kind]).join("، ")+" قبل فتح الأظرفة":"";}}
+    if(e.type==="personnel"&&Array.isArray(e.staff)&&e.staff.length&&!e.calc){const res=e.staff.filter(x=>x&&STN[x.kind]).map(x=>{const L=staffOf(x.kind,x.spec).filter(w=>!(+x.exp>0)||expYears(w)>=+x.exp);return {x,want:+x.n||1,n:L.length};});
+      if(res.length){const bad=res.filter(r=>r.n<r.want);e.calc=true;e.need=res.map(r=>r.want+" "+STN[r.x.kind]+(r.x.spec?" "+r.x.spec:"")+(+r.x.exp>0?" بخبرة "+r.x.exp+" سنوات":"")).join("، ");
+        e.have=res.map(r=>STN[r.x.kind]+(r.x.spec?" "+r.x.spec:"")+": "+r.n).join("، ");e.status=bad.length?"no":"ok";if(bad.length){e.fix="ينقص: "+bad.map(r=>(r.want-r.n)+" "+STN[r.x.kind]).join("، ")+" — توظيف وتصريح في CNAS قبل الإيداع، أو صحّح الشهادة في egtph-rh إن كانت مسجلة خطأ";}}}
+    if(TN&&e.src&&!e.calc&&srcFound(e.src,TN)===false&&e.status==="no"){e.status="unknown";e.fix="الاقتباس غير موجود في نص الدفتر — قد يكون خطأ في التحليل، تحقق من الأصل";}
     return e;});
-  const sc=ai.scoring||{},C=(sc.criteria||[]).filter(c=>c&&c.name).map(c=>{const mx=+c.max||0;return Object.assign({},c,{max:mx,pts:Math.max(0,mx?Math.min(mx,+c.pts||0):+c.pts||0)});});
+  const sc=ai.scoring||{},C=(sc.criteria||[]).filter(c=>c&&c.name).map(c=>{const mx=+c.max||0,o=Object.assign({},c,{max:mx,pts:Math.max(0,mx?Math.min(mx,+c.pts||0):+c.pts||0)});
+    if(+c.per>0){const n=unitCount(c);if(n!=null){const v=+c.per*n;o.pts=mx?Math.min(mx,v):v;o.calc=true;o.why=n+" × "+n2(+c.per)+" = "+n2(v)+(mx&&v>mx?" (الحد الأقصى "+n2(mx)+")":"")+" — محسوب من ملفك";if(mx&&o.pts<mx)o.gain=(o.gain?o.gain+" — ":"")+"كل وحدة إضافية = +"+n2(+c.per)+" (تنقص "+Math.ceil((mx-o.pts)/+c.per)+" للعلامة الكاملة)";}}
+    return o;});
   const tot=C.reduce((a,c)=>a+c.pts,0),maxT=C.reduce((a,c)=>a+c.max,0)||+sc.total||0,th=+sc.threshold||0;
   const noE=El.filter(e=>e.status==="no"),unk=El.filter(e=>e.status==="unknown");
   const verdict=noE.length||(th&&tot<th)?"no":unk.length?"cond":"ok";
   return {El,C,tot,maxT,th,miss:th?Math.max(0,th-tot):0,verdict,noE,unk};}
+/* ---------- ذكاء إضافي : تحقق من الاقتباسات، الإطارات، النقاط المحلية، الصلاحية يوم الفتح، فخاخ ثابتة ---------- */
+const nrmT=t=>String(t||"").toLowerCase().normalize("NFKD").replace(/[\u064B-\u0652\u0640\u0300-\u036f]/g,"").replace(/[أإآ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/[^a-z0-9\u0621-\u064a]+/g,"");
+function srcFound(src,textN){const q=nrmT(src);if(q.length<12)return null;if(textN.includes(q))return true;
+  const n=10,parts=[];for(let i=0;i+n<=q.length;i+=n)parts.push(q.slice(i,i+n));const hit=parts.filter(p=>textN.includes(p)).length;return hit/Math.max(1,parts.length)>=0.6;}
+function staffOf(kind,spec){const W=S.workers.filter(w=>w.st!=="INACTIF");const sp=String(spec||"").toLowerCase();
+  const fld=/hydr|ري|مياه/.test(sp)?/hydro/:/g[ée]nie civil|gc|مدني/.test(sp)?/_gc/:/topo|طبوغراف/.test(sp)?/topo/:null;
+  const K={ingenieur:/^(master|ing|ingenieur)/,licence:/^licence/,ts:/^(techsup|tech_sup)/,technicien:/^(tech|techsup|technicien)/}[kind];
+  return W.filter(w=>{const d=String(w.dp||"");if(K){if(!K.test(d))return false;}else if(kind==="chef_chantier"||kind==="conducteur"){if(!new RegExp(kind).test(String(w.fn||"")))return false;}else if(kind!=="effectif")return false;return !fld||fld.test(d);});}
+function expYears(w){if(w.exm==="manuel"&&w.exv){const m=String(w.exv).match(/(\d+)/);return m?+m[1]:0;}if(!w.et)return 0;return Math.max(0,(Date.now()-new Date(w.et))/31557600000);}
+const STN={ingenieur:"مهندس/ماستر",licence:"ليسانس",ts:"تقني سامي",technicien:"تقني",chef_chantier:"رئيس ورشة",conducteur:"مراقب أشغال",effectif:"عامل"};
+function unitCount(c){const u=String(c.unit||""),y0=+c.years>0?(+today().slice(0,4))-(+c.years):0,abes=["abe_ass","abe_aep","abe_autre"].flatMap(k=>byCat(k)).filter(p=>!y0||(+abeYear(p)||0)>=y0);
+  if(u==="refs")return abes.length;if(u==="refs_ass")return abes.filter(p=>p.cat==="abe_ass").length;if(u==="refs_aep")return abes.filter(p=>p.cat==="abe_aep").length;
+  if(u==="engin")return vehicles().filter(v=>vehFamily(v)==="eng").length;if(u==="camion")return vehicles().filter(v=>vehFamily(v)==="cam").length;
+  if(u==="materiel"&&EQK[c.kind])return vehicles().filter(v=>EQK[c.kind].test((v.name||"")+" "+(v.model||""))).length;
+  if(STN[u])return staffOf(u,c.kind).filter(w=>!(+c.exp>0)||expYears(w)>=+c.exp).length;return null;}
+function cdcExpiry(lim){const L=[];
+  PS().forEach(p=>{if(p.fin&&p.fin<lim)L.push([p.ar||p.fr,p.fin]);});
+  vehicles().filter(v=>vehIncluded(v)||vehFamily(v)!=="vl").forEach(e=>["as","ct"].forEach(k=>{const f=vehFin(e,k);if(f&&f<lim)L.push([(k==="as"?"تأمين ":"مراقبة تقنية ")+(e.name||"")+" "+(e.matricule||""),f]);}));
+  Object.keys(S.ext).forEach(k=>{const f=S.ext[k].fin;if(f&&f<lim)L.push([k.replace("rh:maj_company","CNAS").replace("rh:cac_company","CACOBATPH"),f]);});
+  S.workers.filter(w=>w.st!=="INACTIF"&&roleOf(w)==="cadre").forEach(w=>{const f=afValid(w);if(f&&f<lim)L.push(["انتساب "+wName(w),f]);});
+  return L.sort((a,b)=>a[1].localeCompare(b[1]));}
+const CDC_TRAPS=[
+ [/ratur|surcharg|correcteur|blanco|شطب|كشط|تشطيب|الحك|المحو|التصحيح/i,"الشطب والكشط ممنوعان","أي شطب أو كشط أو مصحح في التعهد أو جدول الأسعار قد يُلغي العرض — أعد كتابة الصفحة كاملة بدل التصحيح.","high"],
+ [/m[êe]mes? moyens|même matériel|même personnel|نفس الوسائل|نفس العتاد|نفس الإطارات|نفس المستخدمين/i,"نفس الوسائل في عدة حصص أو صفقات","لا تقدّم نفس العتاد أو نفس الإطارات في حصتين أو في صفقة جارية — وزّع الوسائل.","high"],
+ [/une seule offre|un seul lot|seul lot|حصة واحدة|عرض واحد/i,"عرض واحد / حصة واحدة","الدفتر يحدّ عدد العروض أو الحصص — لا تتجاوزه وإلا تُرفض كل عروضك.","high"],
+ [/moins de (?:trois|03|3) mois|أقل من (?:ثلاثة|03|3) أشهر/i,"وثائق أحدث من 3 أشهر","استخرج نسخاً حديثة يوم قريب من الإيداع (CNAS، انتسابات، مستخرجات…) — احسب الأشهر من تاريخ فتح الأظرفة.","high"],
+ [/moins d'une ann[ée]e|أقل من سنة/i,"وثائق أحدث من سنة","محضر المعاينة أو الخبرة يجب ألا يتجاوز سنة يوم فتح الأظرفة.","mid"],
+ [/en cours de validit|سارية المفعول|صالحة عند/i,"الصلاحية يوم فتح الأظرفة","كل وثيقة يجب أن تكون سارية يوم الفتح لا يوم الإيداع فقط — راجع قسم الصلاحية أدناه.","mid"],
+ [/l[ée]galis|certifi[ée]e? conforme|مصادق|طبق الأصل/i,"نسخ مصادق عليها","بعض الوثائق مطلوبة مصادقاً عليها — صادق عليها في البلدية قبل الإيداع.","mid"],
+ [/paraph|chaque page|toutes les pages|كل الصفحات|كل صفحة|مؤشر/i,"التأشير على كل الصفحات","أشّر واختم كل صفحات الدفتر والتعهد، فالصفحة غير المؤشرة سبب رفض متكرر.","mid"],
+ [/sign[ée]e? et cachet|dat[ée]e?,? cachet|مختوم|ممضى|مؤرخ/i,"التاريخ والختم والإمضاء","التصريحات (الترشح، الاكتتاب، النزاهة) تُملأ وتؤرخ وتُختم وتُمضى — الناقصة تُرفض.","high"],
+ [/pli s[ée]par|enveloppe s[ée]par|offre technique.{0,60}offre financi|أظرفة منفصلة|ظرف .{0,30}منفصل/i,"فصل الأظرفة","ملف الترشح والعرض التقني والعرض المالي في أظرفة منفصلة مكتوب عليها ما يطلبه الدفتر بالضبط.","high"],
+ [/anonym|aucune (?:inscription|marque)|دون أي (?:إشارة|علامة)|مجهول/i,"الظرف الخارجي مجهول","لا تكتب اسم المؤسسة على الظرف الخارجي إن طلب الدفتر ذلك.","high"],
+ [/sous[- ]trait|مناولة/i,"المناولة","احترم حد المناولة المسموح وصرّح بها في العرض إن لجأت إليها.","mid"],
+ [/groupement|تجمع/i,"شروط التجمع","في حال التجمع: اتفاقية موثقة، رئيس المجموعة، نسبة كل عضو، وتوقيع الجميع.","mid"],
+ [/caution de soumission|كفالة التعهد/i,"كفالة التعهد","أرفق كفالة التعهد بالمبلغ والمدة المطلوبين بالضبط.","high"]];
+function cdcLocalTraps(text,aiTraps){const T=String(text||""),A=(aiTraps||[]).map(t=>(t.t||"")+" "+(t.ar||"")+" "+(t.src||"")).join(" \n ");
+  return CDC_TRAPS.filter(([re])=>re.test(T)&&!re.test(A)).map(([re,t,ar,lvl])=>{const m=T.match(new RegExp("[^.\\n]{0,90}("+re.source+")[^.\\n]{0,90}","i"));return {t,ar,src:m?m[0].trim():"",lvl,local:true};});}
 const n2=v=>{const r=Math.round(v*100)/100;return String(r).replace(".",",");};
-function cdcSmart(r,name){const ai=r.ai,E=cdcEval(ai);
+function cdcSmart(r,name){const ai=r.ai,TX=(CDCR&&CDCR.text)||"",TN=nrmT(TX),E=cdcEval(ai,TN),lim=/^\d{4}-\d\d-\d\d$/.test(ai.deadline||"")?ai.deadline:today(),EXP=cdcExpiry(lim);
+  const srcB=q=>{if(!q||!TN)return "";const f=srcFound(q,TN);return f===false?' <span class="st wa">⚠ لم يُعثر على هذا النص في الدفتر — تحقق</span>':"";};
+  const loc=[E.noE.length?E.noE.length+" شرط غير متوفر":"",E.unk.length?E.unk.length+" للتحقق":"",E.C.length?"النقطة "+n2(E.tot)+" / "+n2(E.maxT):"",EXP.length?EXP.length+" وثيقة ستكون منتهية يوم الفتح":""].filter(Boolean).join(" · ");
   const V={ok:["✓ يمكنك المشاركة","ok"],no:["✗ لا تستوفي الشروط حالياً","er"],cond:["⚠ يمكنك المشاركة بشرط تسوية النقاط «للتحقق»","wa"]}[E.verdict];
   const stI=s=>s==="ok"?'<span class="st ok">✓ متوفر</span>':s==="no"?'<span class="st er">✗ غير متوفر</span>':'<span class="st wa">؟ للتحقق</span>';
   const ord={no:0,unknown:1,ok:2};const El=E.El.slice().sort((a,b)=>ord[a.status]-ord[b.status]);
   const docs=r.docs.map(d=>{const h=haveDoc(d.k);return `<div class="row"><div class="t"><b>${esc(d.n)}</b></div><span class="st ${h==="ok"?"ok":h==="no"?"er":"wa"}">${h==="ok"?"✓ في الملف":h==="no"?"✗ ناقصة":"تُحضّر خارج الملف"}</span></div>`;}).join("");
-  const traps=(ai.traps||[]).filter(t=>t&&(t.ar||t.t)).sort((a,b)=>(a.lvl==="high"?0:1)-(b.lvl==="high"?0:1));
+  const traps=(ai.traps||[]).filter(t=>t&&(t.ar||t.t)).concat(cdcLocalTraps(TX,ai.traps)).sort((a,b)=>(a.lvl==="high"?0:1)-(b.lvl==="high"?0:1));
   return `<div class="card"><h3 style="margin:0 0 6px">${esc(ai.objet||r.objet||name)}</h3>${ai.owner?`<div><b>صاحب المشروع:</b> ${esc(ai.owner)}</div>`:""}
    <div class="mu">${[ai.deadline?"آخر أجل: "+fd(ai.deadline):"",ai.delay?"أجل الإنجاز: "+esc(ai.delay):"",(ai.lots||[]).length>1?ai.lots.length+" حصص":""].filter(Boolean).join(" · ")}</div>
    <div class="cdcv ${V[1]}">${V[0]}</div>
    ${E.C.length?`<div class="cdcs"><div><b>${n2(E.tot)}</b> / ${n2(E.maxT)} نقطة</div>${E.th?`<div>العتبة الدنيا: <b>${n2(E.th)}</b> — ${E.miss?`<span class="er">ينقصك ${n2(E.miss)} نقطة</span>`:'<span class="ok">✓ تتجاوزها</span>'}</div>`:""}</div>`:""}
    ${E.noE.length?`<div class="cdcw"><b>لماذا لا تجتاز:</b>${E.noE.map(e=>`<div>• ${esc(e.cond)}${e.fix?" — "+esc(e.fix):""}</div>`).join("")}${E.miss?`<div>• النقطة التقنية أقل من العتبة بـ ${n2(E.miss)} نقطة</div>`:""}</div>`:E.miss?`<div class="cdcw"><b>لماذا لا تجتاز:</b><div>• النقطة التقنية أقل من العتبة بـ ${n2(E.miss)} نقطة — انظر «كيف تزيد» في سلم التنقيط</div></div>`:""}
-   ${ai.summary?`<p style="margin:8px 0 0">${esc(ai.summary)}</p>`:""}
+   ${loc?`<div class="mu" style="margin-top:8px">${esc(loc)}</div>`:""}${ai.summary?`<p style="margin:6px 0 0">${esc(ai.summary)}</p>`:""}${ai.parts>1?`<div class="mu">قُرئ الدفتر كاملاً في ${ai.parts} أجزاء.</div>`:""}
    <div class="chips" style="margin-top:10px"><button class="b p" onclick="cdcPrepare()">📋 تحضير الملف لهذه المناقصة</button><button class="b" onclick="cdcRedo()">🔄 إعادة التحليل</button></div></div>
    ${El.length?`<div class="sec">① شروط الأهلية — مقارنة مع ملفك</div><div class="card">${El.map(e=>`<div class="cdcr"><div class="cdch"><b>${esc(e.cond)}${e.lot?` <span class="mu">(الحصة ${esc(e.lot)})</span>`:""}</b>${stI(e.status)}</div>
-     ${e.need?`<div class="mu">المطلوب: ${esc(e.need.replace(/^الحد الأدنى: /,""))}</div>`:""}${e.have?`<div>لديك: ${esc(e.have)}${e.calc?' <span class="mu">(محسوب من ملفك)</span>':""}</div>`:""}${e.tip?`<div class="cdcf ok">${esc(e.tip)}</div>`:""}${e.fix&&e.status!=="ok"?`<div class="cdcf">← ${esc(e.fix)}</div>`:""}${e.src?`<div class="cdcq">«${esc(e.src)}»</div>`:""}</div>`).join("")}</div>`:""}
+     ${e.need?`<div class="mu">المطلوب: ${esc(e.need.replace(/^الحد الأدنى: /,""))}</div>`:""}${e.have?`<div>لديك: ${esc(e.have)}${e.calc?' <span class="mu">(محسوب من ملفك)</span>':""}</div>`:""}${e.tip?`<div class="cdcf ok">${esc(e.tip)}</div>`:""}${e.fix&&e.status!=="ok"?`<div class="cdcf">← ${esc(e.fix)}</div>`:""}${e.src?`<div class="cdcq">«${esc(e.src)}»${srcB(e.src)}</div>`:""}</div>`).join("")}</div>`:""}
    ${E.C.length?`<div class="sec">② سلم التنقيط — نقطتك</div><div class="card">${E.C.map(c=>`<div class="cdcr"><div class="cdch"><b>${esc(c.name)}</b><span class="cdcp ${c.max&&c.pts>=c.max?"ok":c.pts?"":"er"}">${n2(c.pts)} / ${n2(c.max)}</span></div>
      ${c.rule?`<div class="mu">${esc(c.rule)}</div>`:""}${c.why?`<div>${esc(c.why)}</div>`:""}${c.gain&&c.pts<c.max?`<div class="cdcf">↑ ${esc(c.gain)}</div>`:""}</div>`).join("")}
      <div class="cdcr"><div class="cdch"><b>المجموع</b><b>${n2(E.tot)} / ${n2(E.maxT)}</b></div></div></div>`:`<div class="sec">② سلم التنقيط</div><div class="card mu">لم يُعثر على سلم تنقيط في النص المقروء (قد يكون في صفحة لم تُرسل).</div>`}
-   ${traps.length?`<div class="sec">③ الفخاخ — انتبه (${traps.length})</div><div class="card">${traps.map(t=>`<div class="cdcr ${t.lvl==="high"?"cdct":""}"><b>${t.lvl==="high"?"⛔ ":"⚠️ "}${esc(t.t||"")}</b>${t.ar?`<div>${esc(t.ar)}</div>`:""}${t.src?`<div class="cdcq">«${esc(t.src)}»</div>`:""}</div>`).join("")}</div>`:""}
-   <div class="sec">④ الوثائق المذكورة في الدفتر</div><div class="card">${docs||'<span class="mu">لم تُكتشف قائمة وثائق.</span>'}${(ai.docs||[]).length?`<details style="margin-top:8px"><summary class="mu">القائمة كما فهمها التحليل الذكي (${ai.docs.length})</summary>${ai.docs.map(d=>"• "+esc(d)).join("<br>")}</details>`:""}</div>
+   ${traps.length?`<div class="sec">③ الفخاخ — انتبه (${traps.length})</div><div class="card">${traps.map(t=>`<div class="cdcr ${t.lvl==="high"?"cdct":""}"><b>${t.lvl==="high"?"⛔ ":"⚠️ "}${esc(t.t||"")}</b>${t.ar?`<div>${esc(t.ar)}</div>`:""}${t.src?`<div class="cdcq">«${esc(t.src)}»${t.local?"":srcB(t.src)}</div>`:""}</div>`).join("")}</div>`:""}
+   <div class="sec">④ صلاحية وثائقك يوم فتح الأظرفة (${fd(lim)})</div><div class="card">${EXP.length?EXP.map(([a,f])=>`<div class="row"><div class="t"><b>${esc(a)}</b></div><span class="st er">منتهية ${fd(f)}</span></div>`).join("")+'<p class="mu">جدّدها قبل الإيداع، أو لا تدرجها إن لم تكن مطلوبة.</p>':'<span class="ok">✓ كل الوثائق المسجلة سارية يوم الفتح.</span>'}</div>
+   <div class="sec">⑤ الوثائق المذكورة في الدفتر</div><div class="card">${docs||'<span class="mu">لم تُكتشف قائمة وثائق.</span>'}${(ai.docs||[]).length?`<details style="margin-top:8px"><summary class="mu">القائمة كما فهمها التحليل الذكي (${ai.docs.length})</summary>${ai.docs.map(d=>"• "+esc(d)).join("<br>")}</details>`:""}</div>
    ${(r.excl.length||r.traps.length)?`<details class="card"><summary class="mu">مقاطع الدفتر الأصلية (${r.excl.length+r.traps.length})</summary>${r.excl.concat(r.traps).map(s=>"• "+esc(s)).join("<br>")}</details>`:""}
    <p class="mu">التحليل الذكي يقرأ الدفتر، والبرنامج يعيد حساب رقم الأعمال والصنف والشهادات والعتاد من ملفك. راجع دائماً النص الأصلي قبل الإيداع.</p>`;}
 function cdcMerge(r){const a=r&&r.ai;if(!a)return;if(/^\d{4}-\d\d-\d\d$/.test(a.deadline||""))r.deadline=a.deadline;if(a.objet)r.objet=String(a.objet).slice(0,220);
@@ -1062,7 +1118,7 @@ function cdcMerge(r){const a=r&&r.ai;if(!a)return;if(/^\d{4}-\d\d-\d\d$/.test(a.
   const cm=E.find(e=>e&&e.type==="ca"&&+e.ca_min>0);if(cm)r.caMin=+cm.ca_min;}
 async function cdcRedo(){if(!CDCR)return;let text=CDCR.text;if(!text&&CDCR.id){try{const c=await fget(DOSSIER,D+"/cdc/"+CDCR.id);text=c&&c.text;}catch(e){}}if(!text){toast("النص غير محفوظ — أعد إرسال الدفتر");return;}
   await cdcSmartRun(text);vCdc();}
-async function cdcSmartRun(text){let t0=Date.now();const tm=setInterval(()=>prog("التحليل الذكي…",Math.min(0.95,(Date.now()-t0)/60000),"يقرأ الشروط ويقارنها بملفك ويحسب النقاط"),700);
+async function cdcSmartRun(text){let t0=Date.now();CDC_PROG=0;const np=cdcChunks(text,15000).length;const tm=setInterval(()=>prog("التحليل الذكي…",Math.min(0.95,Math.max((Date.now()-t0)/(60000*Math.ceil(np/3)),CDC_PROG*0.95)),np>1?"الدفتر طويل: "+np+" أجزاء تُحلَّل معاً":"يقرأ الشروط ويقارنها بملفك ويحسب النقاط"),700);
   try{CDCR.r.ai=await cdcAI(text);delete CDCR.r.aiErr;cdcMerge(CDCR.r);}catch(e){CDCR.r.aiErr=e.message||String(e);}finally{clearInterval(tm);prog(false);}
   if(CDCR.id&&!viewer()){try{await fput(DOSSIER,D+"/cdc/"+CDCR.id+"/ai",CDCR.r.ai||null);}catch(e){}}}
 function cdcPrepare(){if(!CDCR)return;const r=CDCR.r;SUB=defaultOpts();SUB.name=(r.objet||CDCR.name).slice(0,120);SUB.limit=r.deadline||"";
