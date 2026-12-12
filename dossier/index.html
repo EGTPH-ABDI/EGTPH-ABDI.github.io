@@ -985,6 +985,7 @@ ${cdcProfile()}
 
 المطلوب بالترتيب:
 تنبيه رقم الأعمال: القاعدة = متوسط أفضل ثلاث حصائل مقسوماً على 3؛ السنوات المذكورة في الدفتر مجال فقط. ضع في ca_years السنوات المكتوبة صراحة في الدفتر، وإن لم تُذكر فاتركها فارغة. إن حدّد الدفتر عدداً آخر («أفضل N حصائل») فضع ca_mode=meilleurs و ca_best=N.
+المؤسسة تشارك وحدها عادة: الشرط الخاص بالمتعهد المنفرد scope=seul، والخاص بالتجمع فقط (le groupement dans sa globalité…) scope=groupement، والعام scope=tous. اذكر رقم الحصة في lot لكل شرط خاص بحصة.
 1) شروط الأهلية والحد الأدنى (للإطارات المطلوبة املأ staff، وللعتاد items؛ والقدرات المهنية والمالية والبشرية والمادية، والوثائق الإقصائية): كل شرط على حدة، مقارناً بمعطيات المؤسسة. status = ok إن كان متوفراً، no إن لم يكن، unknown إن كانت المعطيات لا تكفي. إن كان الشرط خاصاً بحصة فاذكرها في lot.
 2) سلم التنقيط: كل معيار ونقطته القصوى وطريقة حسابه (إن كان «نقاط لكل وحدة» فضع per = النقاط لكل وحدة و unit = نوع الوحدة، و years إن حُددت مدة للمراجع، و exp لسنوات الخبرة، و kind لنوع الآلة أو التخصص)، ثم احسب نقطة المؤسسة فيه من معطياتها (pts) مع التعليل (why) وكيف تزيد نقاطها (gain). استخرج العتبة الدنيا للتأهيل التقني (threshold) إن وُجدت.
 3) الفخاخ: كل ما قد يؤدي لرفض العرض أو خسارة نقاط دون انتباه، مثل: منع الشطب أو الكشط أو استعمال المصحح، منع استعمال نفس الوسائل أو نفس الإطارات في عدة حصص أو صفقات جارية، وثائق يجب أن تكون سارية عند فتح الأظرفة، وثائق حديثة (أقل من 3 أشهر)، المصادقة على النسخ، الختم والتوقيع والتأشير في كل صفحة، فصل الأظرفة وما يكتب عليها، عدم ذكر السعر في العرض التقني، حصة واحدة فقط، شروط التجمع والمناولة. اذكر فقط ما هو موجود فعلاً في النص، مع نصيحة عملية قصيرة.
@@ -992,7 +993,7 @@ ${cdcProfile()}
 
 أعد JSON بهذا الشكل فقط (الأرقام دون فواصل آلاف):
 {"objet":"","owner":"","deadline":"YYYY-MM-DD أو فارغ","delay":"","lots":[{"n":"","objet":""}],
-"eligibility":[{"cond":"الشرط باختصار","src":"اقتباس قصير من الدفتر","type":"ca|qualif|refs|materiel|personnel|doc|autre","lot":"","ca_min":0,"ca_years":[],"ca_mode":"moyenne|meilleurs|chaque","ca_best":0,"qcat":0,"refs_n":0,"refs_kind":"ass|aep|all","refs_years":0,"items":[{"kind":"pelle|retro|chargeur|camion|niveleuse|compacteur|bulldozer|citerne|grue|autre","n":1,"spec":""}],"staff":[{"kind":"ingenieur|licence|ts|technicien|chef_chantier|conducteur|effectif","n":1,"spec":"hydraulique|génie civil|topographie|","exp":0}],"status":"ok|no|unknown","have":"ما لدى المؤسسة","fix":"ما يجب فعله"}],
+"eligibility":[{"cond":"الشرط باختصار","src":"اقتباس قصير من الدفتر","type":"ca|qualif|refs|materiel|personnel|doc|autre","scope":"seul|groupement|tous","lot":"","ca_min":0,"ca_years":[],"ca_mode":"moyenne|meilleurs|chaque","ca_best":0,"qcat":0,"refs_n":0,"refs_kind":"ass|aep|all","refs_years":0,"items":[{"kind":"pelle|retro|chargeur|camion|niveleuse|compacteur|bulldozer|citerne|grue|autre","n":1,"spec":""}],"staff":[{"kind":"ingenieur|licence|ts|technicien|chef_chantier|conducteur|effectif","n":1,"spec":"hydraulique|génie civil|topographie|","exp":0}],"status":"ok|no|unknown","have":"ما لدى المؤسسة","fix":"ما يجب فعله"}],
 "scoring":{"threshold":0,"total":0,"criteria":[{"name":"","max":0,"rule":"طريقة التنقيط","type":"ca|refs|materiel|personnel|delai|qualif|memoire|prix|autre","per":0,"unit":"refs|refs_ass|refs_aep|engin|camion|materiel|ingenieur|licence|ts|technicien|chef_chantier|conducteur|effectif|","kind":"","years":0,"exp":0,"pts":0,"why":"","gain":""}]},
 "traps":[{"t":"عنوان قصير","ar":"الشرح والنصيحة","src":"اقتباس قصير","lvl":"high|mid"}],
 "docs":["كل وثيقة مطلوبة"],
@@ -1045,9 +1046,14 @@ function cdcEval(ai,TN){const byY={};byCat("bilan").filter(p=>p.ca&&p.year).forE
     if(+c.per>0){const n=unitCount(c);if(n!=null){const v=+c.per*n;o.pts=mx?Math.min(mx,v):v;o.calc=true;o.why=n+" × "+n2(+c.per)+" = "+n2(v)+(mx&&v>mx?" (الحد الأقصى "+n2(mx)+")":"")+" — محسوب من ملفك";if(mx&&o.pts<mx)o.gain=(o.gain?o.gain+" — ":"")+"كل وحدة إضافية = +"+n2(+c.per)+" (تنقص "+Math.ceil((mx-o.pts)/+c.per)+" للعلامة الكاملة)";}}
     return o;});
   const tot=C.reduce((a,c)=>a+c.pts,0),maxT=C.reduce((a,c)=>a+c.max,0)||+sc.total||0,th=+sc.threshold||0;
-  const noE=El.filter(e=>e.status==="no"),unk=El.filter(e=>e.status==="unknown");
-  const verdict=noE.length||(th&&tot<th)?"no":unk.length?"cond":"ok";
-  return {El,C,tot,maxT,th,miss:th?Math.max(0,th-tot):0,verdict,noE,unk};}
+  El.forEach(e=>{const t=(e.src||"")+" "+(e.cond||"");e.grp=e.scope==="groupement"||(!e.scope&&/groupement dans sa globalit|le groupement doit|التجمع في مجمله|مجموع أعضاء التجمع/i.test(t)&&!/seuls?\b|وحده|المنفرد/i.test(t));});
+  const lotN=v=>{const m=String(v||"").match(/\d+/);return m?+m[0]:null;},act=El.filter(e=>!e.grp);
+  const lots=[...new Set([...(ai.lots||[]).map(l=>lotN(l&&l.n)),...act.map(e=>lotN(e.lot))].filter(x=>x!=null))].sort((a,b)=>a-b);
+  const vOf=L=>{const ne=L.filter(e=>e.status==="no"),uk=L.filter(e=>e.status==="unknown");return {v:ne.length||(th&&tot<th)?"no":uk.length?"cond":"ok",ne,uk};};
+  const perLot=lots.length>1?lots.map(n=>Object.assign({n},vOf(act.filter(e=>lotN(e.lot)==null||lotN(e.lot)===n)))):[];
+  const rk={ok:0,cond:1,no:2},best=perLot.length?perLot.slice().sort((a,b)=>rk[a.v]-rk[b.v])[0]:vOf(act);
+  const noE=best.ne,unk=best.uk;
+  return {El,C,tot,maxT,th,miss:th?Math.max(0,th-tot):0,verdict:best.v,noE,unk,perLot,bestLot:perLot.length?best.n:null};}
 /* ---------- ذكاء إضافي : تحقق من الاقتباسات، الإطارات، النقاط المحلية، الصلاحية يوم الفتح، فخاخ ثابتة ---------- */
 const nrmT=t=>String(t||"").toLowerCase().normalize("NFKD").replace(/[\u064B-\u0652\u0640\u0300-\u036f]/g,"").replace(/[أإآ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/[^a-z0-9\u0621-\u064a]+/g,"");
 function srcFound(src,textN){const q=nrmT(src);if(q.length<12)return null;if(textN.includes(q))return true;
@@ -1092,18 +1098,19 @@ function cdcSmart(r,name){const ai=r.ai,TX=(CDCR&&CDCR.text)||"",TN=nrmT(TX),E=c
   const loc=[E.noE.length?E.noE.length+" شرط غير متوفر":"",E.unk.length?E.unk.length+" للتحقق":"",E.C.length?"النقطة "+n2(E.tot)+" / "+n2(E.maxT):"",EXP.length?EXP.length+" وثيقة ستكون منتهية يوم الفتح":""].filter(Boolean).join(" · ");
   const V={ok:["✓ يمكنك المشاركة","ok"],no:["✗ لا تستوفي الشروط حالياً","er"],cond:["⚠ يمكنك المشاركة بشرط تسوية النقاط «للتحقق»","wa"]}[E.verdict];
   const stI=s=>s==="ok"?'<span class="st ok">✓ متوفر</span>':s==="no"?'<span class="st er">✗ غير متوفر</span>':'<span class="st wa">؟ للتحقق</span>';
-  const ord={no:0,unknown:1,ok:2};const El=E.El.slice().sort((a,b)=>ord[a.status]-ord[b.status]);
+  const ord={no:0,unknown:1,ok:2};const El=E.El.filter(e=>!e.grp).sort((a,b)=>ord[a.status]-ord[b.status]),G=E.El.filter(e=>e.grp);
   const docs=r.docs.map(d=>{const h=haveDoc(d.k);return `<div class="row"><div class="t"><b>${esc(d.n)}</b></div><span class="st ${h==="ok"?"ok":h==="no"?"er":"wa"}">${h==="ok"?"✓ في الملف":h==="no"?"✗ ناقصة":"تُحضّر خارج الملف"}</span></div>`;}).join("");
   const traps=(ai.traps||[]).filter(t=>t&&(t.ar||t.t)).concat(cdcLocalTraps(TX,ai.traps)).sort((a,b)=>(a.lvl==="high"?0:1)-(b.lvl==="high"?0:1));
   return `<div class="card"><h3 style="margin:0 0 6px">${esc(ai.objet||r.objet||name)}</h3>${ai.owner?`<div><b>صاحب المشروع:</b> ${esc(ai.owner)}</div>`:""}
    <div class="mu">${[ai.deadline?"آخر أجل: "+fd(ai.deadline):"",ai.delay?"أجل الإنجاز: "+esc(ai.delay):"",(ai.lots||[]).length>1?ai.lots.length+" حصص":""].filter(Boolean).join(" · ")}</div>
-   <div class="cdcv ${V[1]}">${V[0]}</div>
+   <div class="cdcv ${V[1]}">${V[0]}${E.bestLot!=null?" — في الحصة "+String(E.bestLot).padStart(2,"0"):""}</div>${E.perLot.length?`<div class="cdcs">${E.perLot.map(l=>`<div>الحصة ${String(l.n).padStart(2,"0")}: <b class="${l.v==="ok"?"ok":l.v==="no"?"er":"wa"}">${l.v==="ok"?"✓ تستوفي":l.v==="no"?"✗ لا تستوفي":"⚠ للتحقق"}</b></div>`).join("")}</div>`:""}
    ${E.C.length?`<div class="cdcs"><div><b>${n2(E.tot)}</b> / ${n2(E.maxT)} نقطة</div>${E.th?`<div>العتبة الدنيا: <b>${n2(E.th)}</b> — ${E.miss?`<span class="er">ينقصك ${n2(E.miss)} نقطة</span>`:'<span class="ok">✓ تتجاوزها</span>'}</div>`:""}</div>`:""}
    ${E.noE.length?`<div class="cdcw"><b>لماذا لا تجتاز:</b>${E.noE.map(e=>`<div>• ${esc(e.cond)}${e.fix?" — "+esc(e.fix):""}</div>`).join("")}${E.miss?`<div>• النقطة التقنية أقل من العتبة بـ ${n2(E.miss)} نقطة</div>`:""}</div>`:E.miss?`<div class="cdcw"><b>لماذا لا تجتاز:</b><div>• النقطة التقنية أقل من العتبة بـ ${n2(E.miss)} نقطة — انظر «كيف تزيد» في سلم التنقيط</div></div>`:""}
    ${loc?`<div class="mu" style="margin-top:8px">${esc(loc)}</div>`:""}${ai.summary?`<p style="margin:6px 0 0">${esc(ai.summary)}</p>`:""}${ai.parts>1?`<div class="mu">قُرئ الدفتر كاملاً في ${ai.parts} أجزاء.</div>`:""}
    <div class="chips" style="margin-top:10px"><button class="b p" onclick="cdcPrepare()">📋 تحضير الملف لهذه المناقصة</button><button class="b" onclick="cdcRedo()">🔄 إعادة التحليل</button></div></div>
    ${El.length?`<div class="sec">① شروط الأهلية — مقارنة مع ملفك</div><div class="card">${El.map(e=>`<div class="cdcr"><div class="cdch"><b>${esc(e.cond)}${e.lot?` <span class="mu">(الحصة ${esc(e.lot)})</span>`:""}</b>${stI(e.status)}</div>
      ${e.need?`<div class="mu">المطلوب: ${esc(e.need.replace(/^الحد الأدنى: /,""))}</div>`:""}${e.have?`<div>لديك: ${esc(e.have)}${e.calc?' <span class="mu">(محسوب من ملفك)</span>':""}</div>`:""}${e.tip?`<div class="cdcf ok">${esc(e.tip)}</div>`:""}${e.fix&&e.status!=="ok"?`<div class="cdcf">← ${esc(e.fix)}</div>`:""}${e.src?`<div class="cdcq">«${esc(e.src)}»${srcB(e.src)}</div>`:""}</div>`).join("")}</div>`:""}
+   ${G.length?`<details class="card"><summary class="mu">شروط خاصة بالتجمع فقط (${G.length}) — لا تُحسب عليك إن شاركت وحدك</summary>${G.map(e=>`<div class="cdcr"><b>${esc(e.cond)}</b>${e.src?`<div class="cdcq">«${esc(e.src)}»</div>`:""}</div>`).join("")}</details>`:""}
    ${E.C.length?`<div class="sec">② سلم التنقيط — نقطتك</div><div class="card">${E.C.map(c=>`<div class="cdcr"><div class="cdch"><b>${esc(c.name)}</b><span class="cdcp ${c.max&&c.pts>=c.max?"ok":c.pts?"":"er"}">${n2(c.pts)} / ${n2(c.max)}</span></div>
      ${c.rule?`<div class="mu">${esc(c.rule)}</div>`:""}${c.why?`<div>${esc(c.why)}</div>`:""}${c.gain&&c.pts<c.max?`<div class="cdcf">↑ ${esc(c.gain)}</div>`:""}</div>`).join("")}
      <div class="cdcr"><div class="cdch"><b>المجموع</b><b>${n2(E.tot)} / ${n2(E.maxT)}</b></div></div></div>`:`<div class="sec">② سلم التنقيط</div><div class="card mu">لم يُعثر على سلم تنقيط في النص المقروء (قد يكون في صفحة لم تُرسل).</div>`}
