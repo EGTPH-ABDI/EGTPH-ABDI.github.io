@@ -309,6 +309,7 @@
             // شريط أسفل صفحة لا تتحرك (خانة الكتابة في المستشار والمحاسبة) يُعامل كشريط ثابت
             if (p !== "fixed" && p !== "sticky" && !(still && /^(BUTTON|INPUT|TEXTAREA|SELECT)$/.test(n.tagName) && !scrolls(n) && (r = barOf(n)))) continue;
             if (r.height < H * .4 && r.top > H * .4) return r;
+            if (r.height > H * .6 && r.width < W * .3) return { side: 1, left: r.left, right: r.right }; // شريط جانبي: الفقاعة بجانبه لا فوقه
             break;
           }
         }
@@ -320,6 +321,7 @@
       var W = innerWidth, H = innerHeight, x = pos.r ? W - S - 8 : 8, b = Math.min(pos.b, Math.max(M, H - S - 70));
       for (var i = 0; i < 6; i++) {
         var r = blocker(x, H - b - S); if (!r) break;
+        if (r.side) { x = r.left < W / 2 ? r.right + 8 : r.left - S - 8; continue; }
         b = Math.round(H - r.top + 10);
         if (r.width < 100) x = Math.min(W - S - 8, Math.max(8, Math.round(r.left + r.width / 2 - S / 2))); // فوق زر دائري: على نفس المحور
       }
