@@ -9,17 +9,20 @@
   if(window.EGTPHAI)return;
   const API="https://egtph-mostashar.egtph.workers.dev";
   const RH_KEY="AIzaSyA7xH8pwmEjzIM98lE6C-GmK-cSrAvs9gc",SK="egtph_auth_rh",MAX_SESSION=10*24*3600e3;
+  // Face ID مفعّل على هذا الهاتف: الجلسة لا تنتهي بعد 10 أيام (نفس قاعدة egtph-auth.js)
+  const faceOn=()=>{try{return !!(JSON.parse(localStorage.getItem("egtph_apps_lock_v1"))||{}).face;}catch(e){return false;}};
+  const tooOld=s=>!faceOn()&&!!s.loginAt&&Date.now()-s.loginAt>=MAX_SESSION;
   const sess=()=>{try{return JSON.parse(localStorage.getItem(SK));}catch(e){return null;}};
   function ready(){
     try{if(localStorage.getItem("egtph_ai")==="0")return false;}catch(e){}
     const s=sess();
-    return !!(navigator.onLine!==false&&s&&(s.idToken||s.refreshToken)&&s.role!=="viewer"&&(!s.loginAt||Date.now()-s.loginAt<MAX_SESSION));
+    return !!(navigator.onLine!==false&&s&&(s.idToken||s.refreshToken)&&s.role!=="viewer"&&!tooOld(s));
   }
   let pend=null;
-  async function token(){
+  async function token(force){
     const s=sess();if(!s||s.role==="viewer")return null;
-    if(s.idToken&&Date.now()<s.expiresAt)return s.idToken;
-    if(!s.refreshToken||(s.loginAt&&Date.now()-s.loginAt>=MAX_SESSION))return null;
+    if(!force&&s.idToken&&Date.now()<s.expiresAt)return s.idToken;
+    if(!s.refreshToken||tooOld(s))return null;
     if(!pend)pend=(async()=>{
       const r=await fetch("https://securetoken.googleapis.com/v1/token?key="+RH_KEY,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},
         body:"grant_type=refresh_token&refresh_token="+encodeURIComponent(s.refreshToken)});
@@ -60,10 +63,12 @@
     x.putImageData(d,0,0);return c;
   }
   async function call(path,body,ms){
-    const t=await token();if(!t)throw new Error("auth");
+    let t=await token();if(!t)throw new Error("auth");
     const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ms||120000);
     try{
-      const r=await fetch(API+path,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+t},body:JSON.stringify(body),signal:ac.signal});
+      const send=()=>fetch(API+path,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+t},body:JSON.stringify(body),signal:ac.signal});
+      let r=await send();
+      if(r.status===401){t=await token(true);if(!t)throw new Error("auth");r=await send();if(r.status===401)throw new Error("auth");} // رمز قديم: يُجدَّد مرة واحدة ثم يُعاد الطلب
       const d=await r.json().catch(()=>({}));
       if(!r.ok)throw new Error(d.error||("AI "+r.status));
       return d;
@@ -80,5 +85,5 @@
     if(opts.image)body.image=await toJpeg(opts.image,opts.maxL);
     return call("/ai",body,opts.timeout||120000);
   }
-  window.EGTPHAI={ready,ocr,ask,toJpeg,enhance,api:API};
+  window.EGTPHAI={ready,key:RH_KEY,ocr,ask,toJpeg,enhance,api:API};
 })();
