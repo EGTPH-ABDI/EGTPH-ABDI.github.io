@@ -1,0 +1,26 @@
+name: EGTPH حارس الكود العام (معطيات شخصية وأسرار)
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "37 3 * * 1"   # كل اثنين
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: لا NIN/NIF/RIB/ضمان/مفاتيح/ختم في الملفات المنشورة
+        run: node .github/guard/guard.mjs
+      - name: فتح Issue للمراجعة (لا إصلاح آلي)
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/guard/issue.mjs guard-findings.txt "الحارس وجد معطيات حساسة أو أسراراً في الكود العام"

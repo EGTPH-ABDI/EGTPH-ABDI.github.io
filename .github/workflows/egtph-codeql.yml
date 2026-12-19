@@ -1,0 +1,39 @@
+name: EGTPH فحص أمان الكود (CodeQL)
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 2 * * 3"   # كل أربعاء
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+          config: |
+            paths-ignore:
+              - vendor
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:javascript"
+          output: sarif
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: فتح Issue بالنتائج الخطيرة للمراجعة (لا إصلاح آلي)
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/guard/sarif.mjs sarif && node .github/guard/issue.mjs codeql-findings.txt "CodeQL وجد ثغرة محتملة في الكود"

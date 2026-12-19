@@ -1,0 +1,30 @@
+name: EGTPH هجمة تجريبية أسبوعية (غير مؤذية)
+on:
+  schedule:
+    - cron: "13 4 * * 2"   # كل ثلاثاء
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-rhrdd7]
+    paths: [".github/attack/**", ".github/workflows/egtph-attack.yml"]
+permissions:
+  contents: read
+  issues: write
+jobs:
+  attack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/attack
+            .github/guard
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node .github/attack/attack.mjs
+      - name: فتح Issue للمراجعة (لا إصلاح آلي)
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/guard/issue.mjs attack-findings.txt "الهجمة التجريبية وجدت ثغرة"
