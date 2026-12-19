@@ -1,0 +1,35 @@
+name: EGTPH فحص النسخ الاحتياطية (قراءة فقط)
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "1 = فكّ كل الأجزاء، live = مقارنة بالبيانات الحية، migrate = تحويل النسخ القديمة"
+        default: "0"
+permissions:
+  contents: read
+concurrency:
+  group: egtph-backup
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/backup
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: تحويل النسخ القديمة (لا تُحذف نسخة قبل التحقق)
+        if: inputs.full == 'migrate'
+        run: node --max-old-space-size=6000 .github/backup/migrate.mjs
+        env:
+          EGTPH_PUSH: ${{ secrets.EGTPH_PUSH }}
+      - name: فحص
+        if: always()
+        run: node --max-old-space-size=6000 .github/backup/verify.mjs
+        env:
+          EGTPH_PUSH: ${{ secrets.EGTPH_PUSH }}
+          FULL: ${{ inputs.full == 'sizes' && 'sizes' || (inputs.full == '1' || inputs.full == 'migrate') && '1' || '0' }}
+          LIVE: ${{ inputs.full == 'live' && '1' || '0' }}

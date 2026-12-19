@@ -1,98 +1,58 @@
-// EGTPH — نسخة احتياطية يومية مشفّرة لقواعد بيانات البرامج (تعمل على GitHub Actions)
-// • المكان 1: Firebase egtph-apps/_backup (أيام آخر 30 يوماً؛ لا يُخزَّن برنامج من جديد إلا إذا تغيّر)
-// • المكان 2: ملفات مشفّرة في GitHub (artifact يُحذف وحده بعد 30 يوماً) — يكتبها هذا السكريبت في ./out
-// التشفير: AES-256-GCM بمفتاح مشتق (PBKDF2) من كلمة سر حساب Claude (في السر EGTPH_PUSH) — لا قراءة دونها.
-// لا يكتب هذا السكريبت أبداً في بيانات البرامج: قراءة فقط منها.
-import crypto from "node:crypto";
-import zlib from "node:zlib";
+// EGTPH — نسخة احتياطية يومية مشفّرة لقواعد بيانات البرامج (تعمل على GitHub Actions، من المستودع الخاص)
+// • المكان 1: Firebase egtph-apps/_backup — آخر 30 يوماً؛ كل صورة تُخزَّن مرة واحدة (انظر lib.mjs)
+// • المكان 2: ملفات مشفّرة كاملة في GitHub: ./out يومياً، و./full (ملف المؤسسة) مرة في الأسبوع
+// قراءة فقط من بيانات البرامج. FULL=1 يفرض القراءة الكاملة.
 import fs from "node:fs";
-
-const S = JSON.parse(process.env.EGTPH_PUSH || "{}");
-if (!S.password) { console.log("لا يوجد السر EGTPH_PUSH"); process.exit(0); }
-const TEST = process.env.BACKUP_TEST_BASE || ""; // للاختبار على Firebase وهمي فقط
-const rdb = (p) => TEST ? `${TEST}/${p}` : `https://${p}-default-rtdb.europe-west1.firebasedatabase.app`;
-const APPS = [
-  { id: "gestion", key: "AIzaSyBqMfhLqRm-GWR4HgPkLH-erCFg8EsrLcA", db: rdb("egtph-abdi-youssouf-islam"), paths: ["egtph_gp_v13_EGTPH-Chlef-2026-x7Kq94RvTzM3pWd8"] },
-  { id: "facture", key: "AIzaSyBqMfhLqRm-GWR4HgPkLH-erCFg8EsrLcA", db: rdb("egtph-abdi-youssouf-islam"), paths: ["EGTPH-FACT-xB9U6PtjCLYVz8d0NdNTELtq"] },
-  { id: "caution", key: "AIzaSyDBUQZn_jiHWQrbiQrdZDIne2OlhdrhS7E", db: rdb("egtph-reception"), paths: ["egtph"] },
-  { id: "commande", key: "AIzaSyA471hWJkoUr3__sWGwFB0DeNOSvoDcPKk", db: rdb("egtph-commande"), paths: ["egtph"] },
-  { id: "rh", key: "AIzaSyA7xH8pwmEjzIM98lE6C-GmK-cSrAvs9gc", db: rdb("egtph-rh"), paths: ["egtph-rh"] },
-  { id: "lapayeparmois", key: "AIzaSyD6Up-mmyDwqhr0UMBmV3aI5Xv-TjvoMDA", db: rdb("egtph-pay"), paths: ["egtph"] },
-  { id: "semaine", key: "AIzaSyAnRqmYvW3g9b7ysQJQ9stVsdoEVgKFcxM", db: rdb("egtph-semaine"), paths: ["egtph"] },
-  { id: "parc_document", key: "AIzaSyBf7NU7QPvS824duUE78uaXZuCzGdX6Grg", db: rdb("egtph-parc"), paths: ["egtph"] },
-  { id: "service", key: "AIzaSyA5fS3IgHJdrZIR3rJ97OJJvDQdT0XlKf4", db: rdb("egtph-service"), paths: ["egtph"] },
-  { id: "dossier", key: "AIzaSyCE1nUWBtJGr-dv0PtN65pI8MtWQE12TrM", db: rdb("egtph-dossier"), paths: ["egtph"] },
-  { id: "apps", key: "AIzaSyC-jLXkEWlwjQpeg1Yk4TMraXeWYOe6PBA", db: rdb("egtph-apps"), paths: ["egtph-apps/apps_v1_GCLD9MRi4O6r2pYcyw5K6DR2tqb4tsH5WvmjvUdz", "egtph-apps/_push", "egtph-apps/_projets", "egtph-apps/_projets_data"] },
-  // أرقام المؤسسة والختم: موجودة في القاعدة وحدها (خارج الكود)، لذلك تُحفظ نسخة مستقلة منها وتُفحص كل يوم
-  { id: "company", key: "AIzaSyC-jLXkEWlwjQpeg1Yk4TMraXeWYOe6PBA", db: rdb("egtph-apps"), paths: ["egtph-apps/_company"], verify: true }
-];
-const HOME = APPS.find((a) => a.id === "apps"); // مكان النسخ: egtph-apps
-const BK = "egtph-apps/_backup";
-const KEEP_DAYS = 30, PART = 4 * 1024 * 1024;
-const KEY = crypto.pbkdf2Sync(S.password, "egtph-backup-v1", 200000, 32, "sha256");
-
-function enc(buf) { const iv = crypto.randomBytes(12), c = crypto.createCipheriv("aes-256-gcm", KEY, iv); const ct = Buffer.concat([c.update(buf), c.final()]); return Buffer.concat([iv, c.getAuthTag(), ct]); }
-function dec(buf) { const d = crypto.createDecipheriv("aes-256-gcm", KEY, buf.subarray(0, 12)); d.setAuthTag(buf.subarray(12, 28)); return Buffer.concat([d.update(buf.subarray(28)), d.final()]); }
-async function login(key) {
-  const r = await fetch(`${TEST || "https://identitytoolkit.googleapis.com"}/v1/accounts:signInWithPassword?key=${key}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: S.email, password: S.password, returnSecureToken: true }) });
-  const j = await r.json(); if (!j.idToken) throw new Error("login " + JSON.stringify(j.error || j).slice(0, 120)); return j.idToken;
-}
-async function req(db, tok, path, method = "GET", body, query = "") {
-  // حماية مطلقة: أي كتابة أو حذف خارج egtph-apps/_backup يُرفض ويوقف النسخ (لا مساس ببيانات البرامج أبداً)
-  if (method !== "GET" && !(db === HOME.db && path.startsWith(BK + "/"))) throw new Error("كتابة ممنوعة خارج _backup: " + path);
-  for (let i = 0; i < 3; i++) {
-    try {
-      const r = await fetch(`${db}/${path}.json?auth=${tok}${query}${method === "GET" ? "" : "&print=silent"}`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
-      if (!r.ok) throw new Error(method + " " + path + " → " + r.status);
-      return method === "GET" ? await r.text() : null;
-    } catch (e) { if (i === 2) throw e; await new Promise((ok) => setTimeout(ok, 3000)); }
-  }
-}
-
-const dz = new Date(Date.now() + 3600 * 1000), today = dz.toISOString().slice(0, 10);
-const homeTok = await login(HOME.key);
-const day = {}, report = [];
-fs.mkdirSync("out", { recursive: true });
+import { APPS, hasSecret, req, login, home, keysOf, pool, canon, split, refs, join, hash, pack, MB, readBlob, readChunk, writeChunk, writeIndex, usage } from "./lib.mjs";
+if (!hasSecret) { console.log("لا يوجد السر EGTPH_PUSH"); process.exit(0); }
+const KEEP_DAYS = 30, LIMIT = 700 * 1048576; // الحد المجاني للقاعدة 1024MB، ننبّه قبله
+const dz = new Date(Date.now() + 3600 * 1000), today = dz.toISOString().slice(0, 10), weekly = process.env.FULL === "1" || dz.getUTCDay() === 0;
+fs.mkdirSync("out", { recursive: true }); fs.mkdirSync("full", { recursive: true });
+const day = {}, report = []; let bad = 0;
+const have = new Set(keysOf(await home("chunks", "GET", undefined, "&shallow=true")));
+const days = JSON.parse(await home("days")) || {}, prevDay = Object.keys(days).sort().at(-1);
 
 for (const a of APPS) {
   try {
-    const tok = a.db === HOME.db ? homeTok : await login(a.key);
-    const parts = {};
-    for (const p of a.paths) parts[p] = JSON.parse((await req(a.db, tok, p)) || "null");
-    if (Object.values(parts).every((v) => v === null)) throw new Error("لا توجد بيانات في المصدر");
-    const raw = Buffer.from(JSON.stringify({ app: a.id, db: a.db, at: Date.now(), data: parts }));
-    if (raw.length < 40) throw new Error("فارغة");
-    const sha = crypto.createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 20);
-    const blob = enc(zlib.gzipSync(raw, { level: 9 }));
-    fs.writeFileSync(`out/${today}_${a.id}.egtph.bin`, blob); // للنسخة الثانية في GitHub
-    const id = `${a.id}_${sha}`;
-    const has = await req(HOME.db, homeTok, `${BK}/blobs/${id}/meta`, "GET", undefined, "&shallow=true");
-    if (!has || has === "null") {
-      const b64 = blob.toString("base64"), n = Math.ceil(b64.length / PART);
-      for (let i = 0; i < n; i++) await req(HOME.db, homeTok, `${BK}/blobs/${id}/parts/${i}`, "PUT", b64.slice(i * PART, (i + 1) * PART));
-      await req(HOME.db, homeTok, `${BK}/blobs/${id}/meta`, "PUT", { app: a.id, sha, raw: raw.length, enc: blob.length, parts: n, at: Date.now(), first: today });
-      report.push(`${a.id}: جديد ${(raw.length / 1024).toFixed(0)}K`);
-    } else report.push(`${a.id}: لم يتغيّر`);
-    if (a.verify) { // إعادة قراءة النسخة من مكانها وفكّها ومقارنتها بالأصل (لا يُطبع أي رقم)
-      const m = JSON.parse(await req(HOME.db, homeTok, `${BK}/blobs/${id}/meta`)); let s = "";
-      for (let i = 0; i < m.parts; i++) s += JSON.parse(await req(HOME.db, homeTok, `${BK}/blobs/${id}/parts/${i}`));
-      const back = JSON.parse(zlib.gunzipSync(dec(Buffer.from(s, "base64"))));
-      if (JSON.stringify(back.data) !== JSON.stringify(parts)) throw new Error("النسخة لا تطابق الأصل");
-      report.push(`${a.id}: فُكّت النسخة وطابقت الأصل ✓ — ${Object.keys(Object.values(parts)[0] || {}).join("، ")}`);
-    }
+    const tok = await login(a.key), store = new Map(), prevId = prevDay && days[prevDay][a.id];
+    const prev = a.once && !weekly && prevId && /_v2/.test(prevId) ? (await readBlob(prevId)).data : null; let partial = false, fresh = 0;
+    const dig = (p) => { for (const r of a.paths) if (p === r || p.startsWith(r + "/")) { let o = prev[r]; for (const k of p.slice(r.length + 1).split("/").filter(Boolean)) o = o && o[k]; return o; } };
+    const read = async (p) => { // يقرأ عقدة؛ وفي عقد once ينزّل الجديد فقط
+      if (prev && a.once.some((o) => o.startsWith(p + "/"))) { const ks = keysOf(await req(a.db, tok, p, "GET", undefined, "&shallow=true")), o = {}; for (const k of ks) o[k] = await read(p + "/" + k); return ks.length ? o : null; }
+      if (prev && a.once.includes(p)) {
+        const ks = keysOf(await req(a.db, tok, p, "GET", undefined, "&shallow=true")), old = dig(p) || {}, o = {}; partial = true;
+        await pool(ks, 4, async (k) => { if (old[k] !== undefined && [...refs(old[k])].every((h) => have.has(h))) o[k] = old[k]; else { o[k] = split(JSON.parse(await req(a.db, tok, p + "/" + k)), store); fresh++; } });
+        return ks.length ? o : null;
+      }
+      return split(JSON.parse(await req(a.db, tok, p)), store);
+    };
+    const skel = {}; for (const p of a.paths) skel[p] = canon(await read(p));
+    if (Object.values(skel).every((v) => v === null)) throw new Error("لا توجد بيانات في المصدر");
+    const add = [...store.keys()].filter((h) => !have.has(h)); let up = 0;
+    await pool(add, 4, async (h) => { const z = await writeChunk(h, store.get(h)); up += z; have.add(h); });
+    for (const h of refs(skel)) if (!have.has(h)) throw new Error("مؤشر إلى جزء غير محفوظ");
+    const { id, isNew } = await writeIndex(a.id, a.db, skel, Date.now(), today);
+    if (!partial) { const f = `${a.once ? "full" : "out"}/${today}_${a.id}.egtph.bin`; if (!a.once || weekly) fs.writeFileSync(f, pack(JSON.stringify({ app: a.id, db: a.db, at: Date.now(), data: join(skel, store) }))); }
+    if (a.verify) { const st = new Map(); for (const h of refs(skel)) st.set(h, await readChunk(h)); if (JSON.stringify(join((await readBlob(id)).data, st)) !== JSON.stringify(join(skel, store))) throw new Error("النسخة لا تطابق الأصل"); report.push(`${a.id}: فُكّت النسخة وطابقت الأصل ✓ — ${Object.keys(skel[a.paths[0]] || {}).join("، ")}`); }
+    report.push(`${a.id}: ${isNew ? "تغيّر" : "لم يتغيّر"}${add.length ? ` — ${add.length} جزء جديد ${MB(up)}` : ""}${partial ? ` (قراءة الجديد فقط: ${fresh})` : ""}`);
     day[a.id] = id;
-  } catch (e) { report.push(`${a.id}: خطأ ${e.message}`); }
+  } catch (e) { bad++; if (prevDay && days[prevDay][a.id]) day[a.id] = days[prevDay][a.id]; report.push(`${a.id}: خطأ ${e.message}`); } // عند الخطأ يبقى اليوم مرتبطاً بآخر نسخة سليمة
 }
-if (!Object.keys(day).length) { console.error("لم تُؤخذ أي نسخة"); process.exit(1); }
-await req(HOME.db, homeTok, `${BK}/days/${today}`, "PUT", { ...day, at: Date.now() });
+if (bad === APPS.length) { console.error(report.join("\n") + "\nلم تُؤخذ أي نسخة"); process.exit(1); }
+await home(`days/${today}`, "PUT", { ...day, at: Date.now() }); days[today] = day;
 
-// الإبقاء على آخر 30 يوماً، وحذف ما لم يعد مستعملاً
-const days = JSON.parse((await req(HOME.db, homeTok, `${BK}/days`)) || "{}");
-const limit = new Date(dz.getTime() - KEEP_DAYS * 864e5).toISOString().slice(0, 10);
-for (const d of Object.keys(days)) if (d < limit) { await req(HOME.db, homeTok, `${BK}/days/${d}`, "DELETE"); delete days[d]; }
-const used = new Set(); Object.values(days).forEach((m) => Object.entries(m).forEach(([k, v]) => { if (k !== "at") used.add(v); }));
-const blobs = JSON.parse((await req(HOME.db, homeTok, `${BK}/blobs`, "GET", undefined, "&shallow=true")) || "{}");
-for (const b of Object.keys(blobs)) if (!used.has(b)) await req(HOME.db, homeTok, `${BK}/blobs/${b}`, "DELETE");
-
-console.log("نسخة " + today + "\n" + report.join("\n") + "\nأيام محفوظة: " + Object.keys(days).length);
-if (report.some((x) => x.includes("خطأ"))) process.exitCode = 1;
+// الإبقاء على آخر 30 يوماً، وحذف ما لم يعد يشير إليه أي يوم (لا حذف إذا وقع أي خطأ)
+if (!bad) {
+  const limit = new Date(dz.getTime() - KEEP_DAYS * 864e5).toISOString().slice(0, 10);
+  for (const d of Object.keys(days)) if (d < limit) { await home(`days/${d}`, "DELETE"); delete days[d]; }
+  const used = new Set(); Object.values(days).forEach((m) => Object.entries(m).forEach(([k, v]) => { if (k !== "at") used.add(v); }));
+  const ch = new Set(); let sure = true;
+  for (const b of used) { try { const m = JSON.parse(await home(`blobs/${b}/meta`)); if (!m) throw new Error("مفقودة"); if (m.v === 2) refs((await readBlob(b, m)).data, ch); } catch (e) { sure = false; bad++; report.push(`نسخة ${b}: ${e.message}`); } }
+  if (sure) {
+    for (const b of keysOf(await home("blobs", "GET", undefined, "&shallow=true"))) if (!used.has(b)) await home(`blobs/${b}`, "DELETE");
+    const drop = [...have].filter((h) => !ch.has(h)); await pool(drop, 4, async (h) => { await home(`chunks/${h}`, "DELETE"); await home(`sizes/${h}`, "DELETE"); });
+  }
+}
+const u = await usage(); if (u.bytes > LIMIT) { bad++; report.push("تنبيه: مساحة النسخ اقتربت من الحد المجاني"); }
+console.log(`نسخة ${today}${weekly ? " (كاملة)" : ""}\n${report.join("\n")}\nأيام محفوظة: ${Object.keys(days).length} — المساحة: ${MB(u.bytes)} من 1024MB`);
+if (bad) process.exitCode = 1;
